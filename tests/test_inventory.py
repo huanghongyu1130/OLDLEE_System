@@ -141,3 +141,48 @@ def test_rollback_from_shipped_restores(db):
     assert (s["bag"].stock_qty, s["bag"].reserved_qty) == (10000, 8000)
     assert (s["row"].reserved_qty, s["row"].shipped_qty) == (2_000_000, 0)
     assert o.result == ""
+
+
+def _planned(item):
+    return {m.material.name: m.planned_qty for m in item.materials}
+
+
+def test_refresh_after_master_change(db):
+    """總表列改了包材規則或箱架數：還沒預扣的包裝單直接重算；已預扣的同步調整預扣量；已出貨的不動。"""
+    s = setup_l3(db)
+    row, order, item = s["row"], s["order"], s["item"]
+    # 2,000,000 支：8,000 袋、1,000 箱、21 架；標籤每箱 2 張
+    assert _planned(item)["外箱標籤"] == 2000 and item.pallets == 21
+
+    shipped = PackingOrder(customer_id=order.customer_id, sheet_no="K0", status="已出貨")
+    old_item = PackingItem(order_no="MV0", qty=2000, master_row_id=row.id)
+    shipped.items.append(old_item)
+    db.add(shipped)
+    db.flush()
+    inv.fill_item(old_item, row)
+    db.flush()
+
+    # 標籤改成每箱 3 張、每架改 40 箱、拿掉棧板
+    row.boxes_per_pallet = 40
+    row.rules = [r for r in row.rules if r.material_id != s["pallet"].id]
+    next(r for r in row.rules if r.material_id == s["label"].id).qty_per = 3
+    db.flush()
+    changed = inv.refresh_items(db, [row], user_id=None)
+    assert changed == [order]
+    assert item.pallets == 25
+    assert _planned(item) == {"小袋 20x25": 8000, "外箱 27x27x16": 1000, "外箱標籤": 3000}
+    assert _planned(old_item)["外箱標籤"] == 2       # 已出貨的單不動
+    assert inv.refresh_items(db, [row], user_id=None) == []  # 沒有差異就不重算
+
+    # 推到製作（預扣），再改規則：預扣量跟著調整
+    inv.advance(db, order, None)
+    inv.advance(db, order, None)
+    assert s["label"].reserved_qty == 3000
+    next(r for r in row.rules if r.material_id == s["label"].id).qty_per = 1
+    db.flush()
+    assert inv.refresh_items(db, [row], user_id=None) == [order]
+    assert s["label"].reserved_qty == 1000 and _planned(item)["外箱標籤"] == 1000
+    # 出貨時扣的是新的計畫用量，預扣量歸零
+    inv.advance(db, order, None)
+    inv.advance(db, order, None, result="銷單")
+    assert s["label"].reserved_qty == 0 and s["label"].stock_qty == 5000 - 1000

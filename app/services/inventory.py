@@ -60,6 +60,40 @@ def fill_item(item: PackingItem, row: MasterRow) -> None:
         item.materials.append(PackingItemMaterial(material_id=mid, planned_qty=q, actual_qty=q))
 
 
+def refresh_items(db: Session, rows: list[MasterRow], user_id: int | None) -> list[PackingOrder]:
+    """總表列改了以後，用到它的包裝單依新的總表重算袋盒/箱/架數與包材計畫用量，回傳有變動的包裝單。
+    已出貨的不動（紀錄要照當時扣的）；再出貨的批次本來就不算包材，也不動。
+    已預扣（製作、待出貨）的單，包材預扣量跟著補扣或釋放差額。"""
+    row_ids = [r.id for r in rows if r.id]
+    if not row_ids:
+        return []
+    items = db.scalars(select(PackingItem).join(PackingOrder).where(
+        PackingItem.master_row_id.in_(row_ids), PackingOrder.status != "已出貨", PackingOrder.parent_id.is_(None))
+        .order_by(PackingItem.id)).all()
+    changed: dict[int, PackingOrder] = {}
+    for it in items:
+        row, order = it.master_row, it.order
+        c = compute_counts(row, it.qty)
+        need = compute_materials(row, c)
+        before: dict[int, int] = {}
+        for m in it.materials:
+            before[m.material_id] = before.get(m.material_id, 0) + m.planned_qty
+        if (it.packs, it.boxes, it.pallets) == (c["packs"], c["boxes"], c["pallets"]) and before == need \
+                and (it.pack_type, it.pcs_per_pack) == (row.pack_type, row.pcs_per_pack):
+            continue
+        if order.status in ("製作", "待出貨"):
+            for mid in sorted(set(before) | set(need)):
+                d = need.get(mid, 0) - before.get(mid, 0)
+                if d:
+                    _txn(db, db.get(Material, mid), "預扣" if d > 0 else "釋放", reserved=d, order=order,
+                         user_id=user_id, note="總表修改，重算計畫用量")
+        it.pack_type, it.pcs_per_pack = row.pack_type, row.pcs_per_pack
+        fill_item(it, row)
+        changed[order.id] = order
+    db.flush()
+    return list(changed.values())
+
+
 def audit(db: Session, user_id: int | None, action: str, target: str = "", detail: dict | None = None):
     db.add(AuditLog(user_id=user_id, action=action, target=target, detail=detail))
 

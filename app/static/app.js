@@ -118,11 +118,12 @@ function masterEditor() {
         const body = { sheet: this.sheet, rows: this.rows, merge, resolutions };
         const res = this.sheet.id ? await api("PUT", `/api/master-sheets/${this.sheet.id}`, body)
                                   : await api("POST", "/api/master-sheets", body);
-        if (res.added === undefined) { location.href = `/masters/${res.id}?saved=1`; return; }
+        const ref = res.refreshed?.length ? `；${res.refreshed.length} 張還沒出貨的包裝單已依新的總表重算包材用量（${res.refreshed.slice(0, 5).join("、")}${res.refreshed.length > 5 ? " 等" : ""}）` : "";
+        if (res.added === undefined) { location.href = `/masters/${res.id}?` + (ref ? "msg=" + encodeURIComponent("已儲存" + ref) : "saved=1"); return; }
         const names = res.skipped.slice(0, 5).join("、") + (res.skipped.length > 5 ? " 等" : "");
         const skip = res.skipped.length ? `，${res.skipped.length} 列已經有了沒重複加入（${names}）` : "";
         const rep = res.replaced ? `、以新的取代 ${res.replaced} 列` : "";
-        location.href = `/masters/${res.id}?msg=` + encodeURIComponent(`已併入：新增 ${res.added} 列${rep}${skip}`);
+        location.href = `/masters/${res.id}?msg=` + encodeURIComponent(`已併入：新增 ${res.added} 列${rep}${skip}${ref}`);
       } catch (e) {
         if (e.status === 409 && e.data.exists) this.dup = e.data.exists;  // 這個客戶已有總表：問要併入還是取消
         else if (e.status === 409 && e.data.conflicts) this.conflicts = e.data.conflicts.map(c => ({ ...c, choice: "", total: "" }));  // 跟既有列衝突：逐列選

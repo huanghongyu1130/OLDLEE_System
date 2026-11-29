@@ -272,7 +272,7 @@ def test_one_sheet_per_customer_merge(client, monkeypatch):
     assert len(client.get(f"/api/customers/{cust['id']}/master-rows").json()) == 3
     r = client.post("/api/master-sheets", json=body | {"merge": True, "resolutions": {"1": "replace"}}).json()
     # 寫法只差空白大小寫也算同一列；兩邊都有品項代碼時只看代碼（說明讀成「藍帽」「蓋帽」不影響）
-    assert r == {"id": sid, "added": 2, "replaced": 1, "skipped": ['#8  X 1" 袋裝', '#6 x 1" 蓋帽 袋裝']}
+    assert r == {"id": sid, "added": 2, "replaced": 1, "skipped": ['#8  X 1" 袋裝', '#6 x 1" 蓋帽 袋裝'], "refreshed": []}
     rows = client.get(f"/api/customers/{cust['id']}/master-rows").json()
     assert len(rows) == 5 and {x["sheet_id"] for x in rows} == {sid}
     assert any("#10 x 1\"" in x["label"] for x in rows)
@@ -604,3 +604,32 @@ def test_live_version(client, db):
     assert v1 != v0
     client.post(f"/materials/{mid}/stock", data={"kind": "入庫", "qty": 5})
     assert client.get("/api/live").json()["v"] != v1
+
+
+def test_master_change_refreshes_packing(client, db):
+    """改總表的包材規則後，還沒出貨的包裝單計畫用量跟著變，存檔回應列出重算了哪些包裝單。"""
+    from app.models import PackingOrder
+
+    ids = {cat: client.post("/api/materials", json={"name": f"{cat} r", "category": cat}).json()["id"]
+           for cat in ("小袋", "外箱", "棧板")}
+    cust = add_customer(client, "r1", ids["棧板"])
+    row = {"spec": "#8 X 1\"", "pack_type": "袋裝", "pcs_per_pack": 100, "packs_per_box": 10, "pcs_per_box": 1000,
+           "boxes_per_pallet": 50, "materials": [{"material_id": ids["小袋"], "level": "pack", "qty_per": 1},
+                                                 {"material_id": ids["外箱"], "level": "box", "qty_per": 1}]}
+    sheet = {"name": "R1 總表", "customer_id": cust["id"], "photo_ids": []}
+    sid = client.post("/api/master-sheets", json={"sheet": sheet, "rows": [row]}).json()["id"]
+    rid = client.get(f"/api/customers/{cust['id']}/master-rows").json()[0]["id"]
+    oid = client.post("/api/packing", json={"customer_id": cust["id"], "header": {"sheet_no": "K1"}, "items": [
+        {"order_no": "MV1", "line_no": "0010", "qty": 100_000, "master_row_id": rid}]}).json()["id"]
+
+    def planned():
+        db.expire_all()
+        return {m.material.name: m.planned_qty for it in db.get(PackingOrder, oid).items for m in it.materials}
+    assert planned() == {"小袋 r": 1000, "外箱 r": 100}
+
+    row = {**row, "id": rid, "materials": row["materials"] + [{"material_id": ids["棧板"], "level": "pallet", "qty_per": 1}]}
+    row["materials"][1]["qty_per"] = 2
+    res = client.put(f"/api/master-sheets/{sid}", json={"sheet": sheet, "rows": [row]}).json()
+    assert res["refreshed"] == ["MV1"]
+    assert planned() == {"小袋 r": 1000, "外箱 r": 200, "棧板 r": 2}
+    assert client.put(f"/api/master-sheets/{sid}", json={"sheet": sheet, "rows": [row]}).json()["refreshed"] == []

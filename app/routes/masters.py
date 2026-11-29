@@ -9,7 +9,7 @@ from app.db import get_db
 from app.models import PACK_TYPES, Customer, Material, MasterRow, MasterRowMaterial, MasterSheet, PackingItem, Photo, User
 from app.routes.materials import customer_dict, material_dict
 from app.services import excel, progress
-from app.services.inventory import audit
+from app.services.inventory import audit, refresh_items
 from app.web import render
 
 router = APIRouter()
@@ -253,8 +253,10 @@ def _merge(db: Session, s: MasterSheet, body: dict, user: User) -> dict:
             skipped.append(" ".join(str(x) for x in (d.get("spec"), d.get("item_desc"), d.get("pack_type")) if x))
     new_photos = [p for p in (body.get("sheet") or {}).get("photo_ids") or [] if db.get(Photo, p)]
     s.photo_ids = list(dict.fromkeys(list(s.photo_ids or []) + new_photos))
-    audit(db, user.id, "併入總表", s.name, {"added": added, "replaced": replaced, "skipped": skipped})
-    return {"id": s.id, "added": added, "replaced": replaced, "skipped": skipped}
+    db.flush()
+    refreshed = [o.order_nos for o in refresh_items(db, s.rows, user.id)]
+    audit(db, user.id, "併入總表", s.name, {"added": added, "replaced": replaced, "skipped": skipped, "refreshed": refreshed})
+    return {"id": s.id, "added": added, "replaced": replaced, "skipped": skipped, "refreshed": refreshed}
 
 
 @router.post("/api/master-sheets")
@@ -295,9 +297,11 @@ async def master_update(sid: int, request: Request, user: User = Depends(current
         raise HTTPException(400, f"這個客戶已經有總表「{other.name}」，一個客戶只能有一份總表")
     with db.no_autoflush:
         _save(db, s, body, user)
-    audit(db, user.id, "修改總表", s.name, {"rows": body.get("rows")})
+    db.flush()
+    refreshed = [o.order_nos for o in refresh_items(db, s.rows, user.id)]  # 用到這些列、還沒出貨的包裝單跟著重算
+    audit(db, user.id, "修改總表", s.name, {"rows": body.get("rows"), "refreshed": refreshed})
     db.commit()
-    return {"id": s.id}
+    return {"id": s.id, "refreshed": refreshed}
 
 
 @router.get("/api/customers/{cid}/master-rows")
