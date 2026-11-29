@@ -586,3 +586,21 @@ def test_monitor_review_fixes(client, monkeypatch):
         llm.chat([{"role": "user", "content": "hi"}], purpose="辨識總表")
     with SessionLocal() as s:
         assert s.scalar(select(func.count(LlmCall.id))) == before
+
+
+def test_live_version(client, db):
+    """資料有寫入才換版本號；登入、AI 呼叫紀錄這類不影響畫面數字的寫入不換；沒登入不能問。"""
+    from app.services import monitor
+
+    v0 = client.get("/api/live").json()["v"]
+    with TestClient(app) as other:
+        assert other.get("/api/live").status_code == 401
+        other.post("/login", data={"username": "admin", "password": "test-admin"})  # 只寫操作紀錄
+    monitor.record_llm("測試", True, 10)                                            # 只寫 AI 呼叫紀錄
+    assert client.get("/api/live").json()["v"] == v0
+
+    mid = client.post("/api/materials", json={"name": "小盒 live", "category": "小盒"}).json()["id"]
+    v1 = client.get("/api/live").json()["v"]
+    assert v1 != v0
+    client.post(f"/materials/{mid}/stock", data={"kind": "入庫", "qty": 5})
+    assert client.get("/api/live").json()["v"] != v1

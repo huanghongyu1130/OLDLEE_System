@@ -11,7 +11,7 @@ from app.auth import LoginRequired, ensure_admin
 from app.db import Base, SessionLocal, engine, upgrade_schema
 from app.default_materials import ensure_default_materials
 from app.routes import core, masters, materials, monitor as monitor_page, packing, upload
-from app.services import monitor
+from app.services import live, monitor
 
 
 @asynccontextmanager
@@ -42,6 +42,14 @@ async def _login_required(request: Request, _exc):
 @app.get("/healthz")
 def healthz():
     return {"ok": True}
+
+
+@app.get("/api/live")
+def live_version(request: Request):
+    """頁面每幾秒問一次；只看登入狀態、不查資料庫，也不算使用者「有在操作」。"""
+    if not request.session.get("uid"):
+        return JSONResponse({"detail": "請先登入"}, status_code=401)
+    return {"v": live.version()}
 
 
 for r in (core, materials, masters, packing, upload, monitor_page):

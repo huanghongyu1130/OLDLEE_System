@@ -1,4 +1,5 @@
 {% extends "base.html" %}
+{% block live %}manual{% endblock %}
 {% block content %}
 <script type="application/json" id="init">{{ init|tojson }}</script>
 <div x-data="packingReview()" x-cloak>

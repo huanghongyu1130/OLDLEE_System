@@ -190,3 +190,9 @@ details[open] > :not(summary) { animation: rise-in 200ms var(--ease-out) both; }
 .mon-stuck { max-height: 300px; overflow-y: auto; }
 .mon-hbar-num { min-width: 6.5em; }
 .mon-axis { font-size: .6875rem; color: var(--tblr-secondary); margin-bottom: 2px; }
+
+/* 即時更新：核對頁不自動換內容，資料有更新時在下方提示 */
+.live-note { position: fixed; left: 50%; bottom: 1.25rem; transform: translateX(-50%); z-index: 1040;
+  display: flex; align-items: center; gap: .5rem; padding: .5rem .5rem .5rem .875rem; border-radius: 999px;
+  background: var(--tblr-bg-surface, #fff); border: 1px solid var(--tblr-border-color); font-size: .875rem; max-width: calc(100vw - 2rem); }
+.live-note .ti { color: var(--tblr-primary); }

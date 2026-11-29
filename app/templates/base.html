@@ -7,11 +7,11 @@
 <title>{% block title %}包裝庫存系統{% endblock %}</title>
 <link rel="stylesheet" href="/static/vendor/tabler/css/tabler.min.css">
 <link rel="stylesheet" href="/static/vendor/tabler-icons/tabler-icons.min.css">
-<link rel="stylesheet" href="/static/app.css?v=12">
+<link rel="stylesheet" href="/static/app.css?v=13">
 <script src="/static/vendor/tabler/js/tabler.min.js" defer></script>
 <script src="/static/vendor/marked.min.js" defer></script>
 <script src="/static/vendor/purify.min.js" defer></script>
-<script src="/static/app.js?v=20"></script>
+<script src="/static/app.js?v=22"></script>
 <script defer src="/static/vendor/alpine.min.js"></script>
 </head>
 <body>
@@ -69,9 +69,16 @@
           {{ icon('alert' if flash_kind == 'bad' else 'check') }}<div>{{ flash }}</div>
         </div>
         {% endif %}
-        {% block content %}{% endblock %}
+        <div id="live" data-live="{% block live %}auto{% endblock %}">{% block content %}{% endblock %}</div>
       </div>
     </div>
+  </div>
+</div>
+
+<div x-data="liveRefresh()" x-cloak>
+  <div class="live-note shadow" x-show="stale && (mode() === 'manual' || dirty)" x-transition.opacity.duration.150ms role="status">
+    {{ icon('refresh') }}<span>有人更新了資料，這頁還是舊的數字</span>
+    <button type="button" class="btn btn-sm btn-primary" @click="location.reload()">重新整理</button>
   </div>
 </div>
 

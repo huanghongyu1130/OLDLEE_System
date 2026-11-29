@@ -314,3 +314,66 @@ function gdriveLogin(init) {
     },
   };
 }
+
+/* 即時更新：每 5 秒問一次資料版本（/api/live），別人或 AI 助理改了資料，就把頁面內容換成最新的，不用重新整理。
+   正在打字、改到一半、開著對話框時先等，空下來再換；核對辨識結果這類頁面（data-live="manual"）只提示，不自動換。 */
+function liveRefresh() {
+  return {
+    v: null, stale: false, dirty: false, timer: null, swapping: false,
+    box() { return document.getElementById("live"); },
+    mode() { return this.box()?.dataset.live || "off"; },
+    init() {
+      if (this.mode() === "off") return;
+      const box = this.box();
+      ["input", "change"].forEach(t => box.addEventListener(t, e => { if (e.isTrusted) this.dirty = true; }));
+      document.addEventListener("submit", () => { this.dirty = false; });
+      document.addEventListener("visibilitychange", () => { if (!document.hidden) this.check(); });
+      window.addEventListener("ai-actions", () => this.check());
+      this.check();
+    },
+    busy() {
+      const box = this.box(), a = document.activeElement;
+      return this.dirty
+        || (a && box.contains(a) && a.matches("input, select, textarea, [contenteditable]"))
+        || !!document.querySelector(".modal.show, .modal.d-block, .dropdown-menu.show")
+        || !!box.querySelector(".row-edit")
+        || !!String(getSelection() || "");
+    },
+    async check() {
+      clearTimeout(this.timer);
+      if (document.hidden) return;
+      let v;
+      try {
+        const r = await fetch("/api/live", { cache: "no-store" });
+        if (r.status === 401) return;  // 登出了就不再問
+        v = (await r.json()).v;
+      } catch (e) { v = this.v; }      // 網路斷一下就下次再試
+      if (this.v === null) this.v = v;
+      else if (v !== this.v) this.stale = true;
+      if (this.stale && this.mode() === "auto" && !this.swapping && !this.busy() && await this.swap()) { this.v = v; this.stale = false; }
+      this.timer = setTimeout(() => this.check(), 5000);
+    },
+    async swap() {
+      this.swapping = true;
+      try {
+        const r = await fetch(location.href, { cache: "no-store" });
+        if (!r.ok || r.redirected) return false;
+        const doc = new DOMParser().parseFromString(await r.text(), "text/html");
+        const fresh = doc.getElementById("live"), box = this.box();
+        if (!fresh || this.busy()) return false;  // 抓的時候使用者開始動作了：下次再換
+        const open = [...box.querySelectorAll("details")].map(d => d.open), y = scrollY;
+        try { Alpine.destroyTree(box); } catch (e) {}  // x-for 產生的列有時清不乾淨，不影響換上新內容
+        box.replaceChildren(...fresh.childNodes);
+        box.querySelectorAll("details").forEach((d, i) => { if (open[i] !== undefined) d.open = open[i]; });
+        Alpine.initTree(box);
+        // 換上去的內容不要再播一次進場動畫（進度條、圖表長出來那些）
+        box.getAnimations({ subtree: true }).forEach(a => {
+          try { if (a.effect?.getComputedTiming().iterations !== Infinity) a.finish(); } catch (e) {}
+        });
+        scrollTo(0, y);
+        document.title = doc.title;
+        return true;
+      } catch (e) { return false; } finally { this.swapping = false; }
+    },
+  };
+}
