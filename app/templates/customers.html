@@ -1,0 +1,40 @@
+{% extends "base.html" %}
+{% block content %}
+<div class="page-header mb-3"><div class="row g-2 align-items-center">
+  <div class="col"><h2 class="page-title">{{ icon('users', 'page-title-icon') }}客戶</h2><div class="text-secondary">辨識總表時，表上沒寫的棧板、外箱會用這裡的預設值。</div></div>
+</div></div>
+
+{% set pallets = materials|selectattr('category', 'equalto', '棧板')|list %}
+{% set cartons = materials|selectattr('category', 'equalto', '外箱')|list %}
+<form class="card mb-3" method="post" action="/customers">
+  <div class="card-header"><h3 class="card-title">{{ icon('plus', 'me-2') }}新增客戶</h3></div>
+  <div class="card-body"><div class="row g-2">
+    <div class="col-6 col-md-3"><label class="form-label required">代碼</label><input class="form-control" name="code" required placeholder="例如 U2" autocapitalize="characters">
+      <div class="form-hint">廠商編號 TQC-<b>XX</b>-NNNN 的 XX</div></div>
+    <div class="col-6 col-md-3"><label class="form-label">名稱</label><input class="form-control" name="name"></div>
+    <div class="col-6 col-md-3"><label class="form-label required">預設棧板</label>
+      <select class="form-select" name="default_pallet_id" required><option value="">請選擇</option>{% for m in pallets %}<option value="{{ m.id }}">{{ m.name }}</option>{% endfor %}</select>
+      {% if not pallets %}<div class="form-hint text-danger">包材裡還沒有棧板，請先到<a href="/materials">包材</a>新增</div>{% endif %}</div>
+    <div class="col-6 col-md-3"><label class="form-label">預設外箱</label>
+      <select class="form-select" name="default_carton_id"><option value="">（不設定）</option>{% for m in cartons %}<option value="{{ m.id }}">{{ m.name }}</option>{% endfor %}</select></div>
+    <div class="col-12 col-md-auto"><label class="form-label d-none d-md-block">&nbsp;</label><button class="btn btn-primary">新增</button></div>
+  </div></div>
+</form>
+
+<div class="card"><div class="table-responsive"><table class="table table-vcenter card-table">
+  <thead><tr><th>代碼</th><th>名稱</th><th>預設棧板</th><th>預設外箱</th><th>備註</th><th class="w-1"></th></tr></thead>
+  <tbody>
+  {% for c in customers %}{% set fid = 'cf' ~ c.id %}
+  <tr>
+    <td class="code">{{ c.code }}<form id="{{ fid }}" method="post" action="/customers/{{ c.id }}"></form></td>
+    <td><input class="form-control form-control-sm" form="{{ fid }}" name="name" value="{{ c.name }}" aria-label="名稱"></td>
+    <td><select class="form-select form-select-sm{{ ' is-invalid' if not c.default_pallet_id }}" form="{{ fid }}" name="default_pallet_id" aria-label="預設棧板" required><option value="">請選擇（必填）</option>{% for m in pallets %}<option value="{{ m.id }}" {{ 'selected' if m.id == c.default_pallet_id }}>{{ m.name }}</option>{% endfor %}</select></td>
+    <td><select class="form-select form-select-sm" form="{{ fid }}" name="default_carton_id" aria-label="預設外箱"><option value="">（未設定）</option>{% for m in cartons %}<option value="{{ m.id }}" {{ 'selected' if m.id == c.default_carton_id }}>{{ m.name }}</option>{% endfor %}</select></td>
+    <td><input class="form-control form-control-sm" form="{{ fid }}" name="note" value="{{ c.note }}" aria-label="備註"></td>
+    <td><button class="btn btn-icon btn-sm" form="{{ fid }}" data-tip="儲存這一列" aria-label="儲存 {{ c.code }}">{{ icon('save') }}</button></td>
+  </tr>
+  {% else %}<tr><td colspan="6"><div class="empty"><div class="empty-icon">{{ icon('users') }}</div><p class="empty-title">還沒有客戶</p></div></td></tr>{% endfor %}
+  </tbody>
+</table></div>
+<div class="card-footer text-secondary">預設棧板和預設外箱只列出分類為「棧板」「外箱」的包材。</div></div>
+{% endblock %}

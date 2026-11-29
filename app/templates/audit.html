@@ -1,0 +1,18 @@
+{% extends "base.html" %}
+{% block content %}
+<div class="page-header mb-3"><div class="row g-2 align-items-center">
+  <div class="col"><h2 class="page-title">{{ icon('history', 'page-title-icon') }}操作紀錄</h2><div class="text-secondary">顯示最近 1,000 筆。所有寫入操作都會留下紀錄。</div></div>
+  <div class="col-auto"><a class="btn btn-icon" href="/audit/export" data-tip="匯出 Excel" aria-label="匯出 Excel">{{ icon('download') }}</a></div>
+</div></div>
+<div class="card"><div class="table-responsive"><table class="table table-vcenter card-table">
+  <thead><tr><th>時間</th><th>操作者</th><th>動作</th><th>對象</th><th>內容</th></tr></thead>
+  <tbody>
+  {% for a in logs %}
+  <tr><td class="text-secondary text-nowrap">{{ a.created_at|roct }}</td><td class="text-nowrap">{{ a.user.display_name if a.user else '' }}</td>
+    <td class="text-nowrap">{{ a.action }}</td><td class="text-nowrap">{{ a.target }}</td>
+    <td class="text-secondary small audit-detail">{% if a.detail %}{% set j = a.detail|jsonh %}{% set flat = j|replace('\n', ' ') %}
+      {% if j|length > 160 %}<details><summary>{{ flat[:120] }}…</summary><pre>{{ j }}</pre></details>{% else %}{{ flat }}{% endif %}{% endif %}</td></tr>
+  {% else %}<tr><td colspan="5" class="text-secondary">尚無紀錄</td></tr>{% endfor %}
+  </tbody>
+</table></div></div>
+{% endblock %}

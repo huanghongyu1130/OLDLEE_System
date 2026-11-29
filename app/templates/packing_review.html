@@ -1,0 +1,125 @@
+{% extends "base.html" %}
+{% block content %}
+<script type="application/json" id="init">{{ init|tojson }}</script>
+<div x-data="packingReview()" x-cloak>
+  <div class="page-header mb-3"><div class="row g-2 align-items-center">
+    <div class="col"><h2 class="page-title">{{ icon('review', 'page-title-icon') }}核對包裝單</h2><div class="text-secondary">確認每個欄位和對應的總表列，按「確認建立」後才會寫入。</div></div>
+    <div class="col-auto"><div class="btn-list">
+      {% if photo_id %}<form method="post" action="/upload/packing/{{ photo_id }}/retry" onsubmit="this.querySelector('button').disabled=true">
+        <button class="btn btn-icon" data-tip="重新辨識" aria-label="重新辨識">{{ icon('refresh') }}</button></form>{% endif %}
+      <button class="btn btn-primary" @click="confirm()" :disabled="busy || problems().length > 0">
+        <span x-show="busy === 'save'" class="spinner-border spinner-border-sm me-2"></span>{{ icon('check') }}確認建立</button>
+    </div></div>
+  </div></div>
+
+  <template x-if="error"><div class="alert alert-danger d-flex gap-2">{{ icon('alert') }}<div>辨識失敗：<span x-text="error"></span>。照片已保存，可以手動輸入或按「重新辨識」。</div></div></template>
+  <template x-for="w in warnings"><div class="alert alert-warning d-flex gap-2">{{ icon('info') }}<div>辨識提醒：<span x-text="w"></span></div></div></template>
+  <div class="alert alert-danger" x-show="msg" x-text="msg"></div>
+
+  <div class="row row-cards">
+    <div class="col-lg-5"><div class="sticky-photo">
+      {% if photo_id %}<a href="/photos/{{ photo_id }}" target="_blank" data-tip="開新視窗看原圖"><img class="photo" src="/photos/{{ photo_id }}" alt="包裝單原始照片"></a>
+      {% else %}<div class="card"><div class="empty"><div class="empty-icon">{{ icon('image') }}</div><p class="empty-title">手動建立，沒有照片</p></div></div>{% endif %}
+      <div class="card mt-3" x-show="notes"><div class="card-body"><div class="fw-bold mb-1">訂單備註（印刷字）</div><div class="text-secondary" style="white-space:pre-wrap" x-text="notes"></div></div></div>
+    </div></div>
+
+    <div class="col-lg-7">
+      <div class="card mb-3"><div class="card-body">
+        <div class="row g-2">
+          <div class="col-6 col-md-3"><label class="form-label required">客戶</label>
+            <select class="form-select" x-model="h.customer_code" @change="loadRows()" :class="!customer() && 'is-invalid'">
+              <option value="">請選擇</option>
+              <template x-for="c in customers" :key="c.id"><option :value="c.code" x-text="`${c.code} ${c.name}`" :selected="c.code === h.customer_code"></option></template>
+            </select></div>
+          <div class="col-6 col-md-3"><label class="form-label">廠商編號</label><input class="form-control" x-model="h.vendor_code" placeholder="TQC-XX-NNNN"></div>
+          <div class="col-6 col-md-3"><label class="form-label">單號</label><input class="form-control" x-model="h.sheet_no"></div>
+          <div class="col-6 col-md-3"><label class="form-label">日期（民國）</label><input class="form-control" x-model="h.sheet_date" placeholder="115/11/18"></div>
+        </div>
+        <template x-if="!customer()"><div class="alert alert-danger d-flex align-items-center gap-2 mt-3 mb-0">
+          {{ icon('alert') }}<div class="flex-fill">請先選擇這張包裝單是哪個客戶的；清單裡沒有就新增。</div>
+          <button class="btn btn-sm" @click="nc = { open: true, code: '', name: '', pallet: '', err: '' }">{{ icon('plus') }}新增客戶</button>
+        </div></template>
+      </div></div>
+
+      <template x-for="(it, i) in items" :key="i">
+        <div class="card mb-3">
+          <div class="card-header">
+            <h3 class="card-title">項次 <span class="code" x-text="it.line_no"></span></h3>
+            <div class="card-actions"><button class="btn btn-icon btn-ghost-danger" @click="items.splice(i, 1); preview()" data-tip="刪除這個項次" aria-label="刪除這個項次">{{ icon('trash') }}</button></div>
+          </div>
+          <div class="card-body">
+            <div class="row g-2 mb-2">
+              <div class="col-6 col-md-3"><label class="form-label">訂單號碼</label><input class="form-control" x-model="it.order_no" :class="!it.order_no && 'is-invalid'"></div>
+              <div class="col-6 col-md-2"><label class="form-label">項次</label><input class="form-control" x-model="it.line_no"></div>
+              <div class="col-6 col-md-3"><label class="form-label">規格</label><input class="form-control" x-model="it.spec"></div>
+              <div class="col-6 col-md-4"><label class="form-label">CUST PART</label><input class="form-control" x-model="it.cust_part"></div>
+              <div class="col-6 col-md-3"><label class="form-label">數量（MPCS＝千支）</label><input class="form-control" type="number" step="0.01" x-model.number="it.qty_m" @change="preview()" :class="!(it.qty_m > 0) && 'is-invalid'"></div>
+              <div class="col-6 col-md-3"><label class="form-label">交貨期</label><input class="form-control" x-model="it.delivery_date"></div>
+              <div class="col-6 col-md-3"><label class="form-label">單上包裝</label>
+                <select class="form-select" x-model="it.pack_type" :class="packMismatch(it) && 'is-invalid'">
+                  <option value="">（沒寫）</option><option>袋裝</option><option>盒裝</option><option>散裝</option></select></div>
+              <div class="col-6 col-md-3"><label class="form-label">每袋/盒支數</label>
+                <input class="form-control" type="number" x-model.number="it.pcs_per_pack" :disabled="it.pack_type === '散裝' || it.pack_type === ''" :class="packMismatch(it) && 'is-invalid'"></div>
+              <div class="col-12 text-secondary" x-text="'＝ ' + fmt(Math.round((it.qty_m || 0) * 1000)) + ' 支'"></div>
+            </div>
+            <div class="small text-secondary mb-2" x-text="it.description"></div>
+            <label class="form-label">對應總表列</label>
+            <div class="input-group">
+              <select class="form-select" x-model.number="it.master_row_id" @change="preview()" :class="!it.master_row_id && 'is-invalid'">
+                <option value="">（未對應）</option>
+                <template x-for="r in rows"><option :value="r.id" x-text="r.label" :selected="r.id === it.master_row_id"></option></template>
+              </select>
+              <button class="btn btn-icon" @click="loadRows()" data-tip="重新載入總表列" aria-label="重新載入總表列">{{ icon('refresh') }}</button>
+              <a class="btn btn-icon" href="/masters" target="_blank" data-tip="到總表新增一列（另開視窗）" aria-label="到總表新增一列">{{ icon('external') }}</a>
+            </div>
+            <template x-if="packMismatch(it)"><div class="invalid-feedback d-block" x-text="packMismatch(it)"></div></template>
+            <div class="form-hint" x-show="it.match_reason" x-text="'辨識依據：' + it.match_reason"></div>
+            <template x-if="it.preview">
+              <div class="mt-3">
+                <div class="alert alert-warning py-2" x-show="it.preview.over > 0"
+                     x-text="'超過總表剩餘量 ' + fmt(it.preview.over) + ' 支（總表只剩 ' + fmt(it.preview.left) + ' 支可排）。仍然可以建立，請確認客戶有追加或去總表改總額。'"></div>
+                <div class="fw-bold mb-2" x-text="'袋盒 ' + fmt(it.preview.packs) + '　箱 ' + fmt(it.preview.boxes) + '　架 ' + fmt(it.preview.pallets)"></div>
+                <table class="table table-sm table-vcenter mb-0">
+                  <thead><tr><th>包材</th><th class="text-end">用量</th><th class="text-end">目前可用</th></tr></thead>
+                  <tbody><template x-for="m in it.preview.materials"><tr>
+                    <td x-text="m.name"></td><td class="text-end" x-text="fmt(m.qty)"></td>
+                    <td class="text-end" :class="m.short && 'text-danger fw-bold'" x-text="fmt(m.available) + (m.short ? '（不足）' : '')"></td>
+                  </tr></template></tbody>
+                </table>
+              </div>
+            </template>
+          </div>
+        </div>
+      </template>
+
+      <div class="btn-list mb-3">
+        <button class="btn" @click="addItem()">{{ icon('plus') }}新增項次</button>
+        <button class="btn" @click="rematch()" :disabled="!customer() || busy !== ''"><span x-show="busy === 'match'" class="spinner-border spinner-border-sm me-2"></span>{{ icon('wand') }}重新對應總表列</button>
+      </div>
+
+      <div class="alert alert-warning" x-show="problems().length">
+        <div class="fw-bold mb-1">還不能建立：</div>
+        <ul class="mb-0"><template x-for="p in problems()"><li x-text="p"></li></template></ul>
+      </div>
+    </div>
+  </div>
+
+  <template x-if="nc.open">
+  <div class="modal modal-blur d-block" tabindex="-1" @keydown.escape.window="nc.open = false" style="background:rgba(0,0,0,.4)">
+    <div class="modal-dialog modal-sm modal-dialog-centered"><div class="modal-content">
+      <div class="modal-header"><h5 class="modal-title">新增客戶</h5><button type="button" class="btn-close" @click="nc.open = false" aria-label="關閉"></button></div>
+      <div class="modal-body">
+        <div class="alert alert-danger" x-show="nc.err" x-text="nc.err"></div>
+        <div class="mb-3"><label class="form-label">代碼</label><input class="form-control" x-model="nc.code"></div>
+        <div class="mb-3"><label class="form-label">名稱</label><input class="form-control" x-model="nc.name"></div>
+        <div class="mb-3"><label class="form-label required">預設棧板</label>
+          <select class="form-select" x-model.number="nc.pallet"><option value="">請選擇</option>
+            <template x-for="m in pallets" :key="m.id"><option :value="m.id" x-text="m.name"></option></template></select></div>
+        <div class="form-hint">新增後，記得到「總表」建立這個客戶的總表。</div>
+      </div>
+      <div class="modal-footer"><button class="btn" @click="nc.open = false">取消</button><button class="btn btn-primary" @click="addCustomer()">新增</button></div>
+    </div></div>
+  </div>
+  </template>
+</div>
+{% endblock %}

@@ -1,0 +1,34 @@
+{% extends "base.html" %}
+{% block content %}
+<div class="page-header mb-3"><div class="row g-2 align-items-center">
+  <div class="col"><h2 class="page-title">{{ icon('key', 'page-title-icon') }}帳號</h2><div class="text-secondary">{{ users|length }} 個帳號</div></div>
+</div></div>
+
+<form class="card mb-3" method="post" action="/users">
+  <div class="card-header"><h3 class="card-title">{{ icon('plus', 'me-2') }}新增帳號</h3></div>
+  <div class="card-body"><div class="row g-2 align-items-end">
+    <div class="col-6 col-md-3"><label class="form-label required">帳號</label><input class="form-control" name="username" required autocapitalize="off"></div>
+    <div class="col-6 col-md-3"><label class="form-label required">顯示名稱</label><input class="form-control" name="display_name" required></div>
+    <div class="col-12 col-md-3"><label class="form-label required">密碼</label><input class="form-control" name="password" type="password" required autocomplete="new-password"></div>
+    <div class="col-12 col-md-auto"><button class="btn btn-primary">新增</button></div>
+  </div></div>
+</form>
+
+<div class="card"><div class="table-responsive"><table class="table table-vcenter card-table">
+  <thead><tr><th>帳號</th><th>顯示名稱</th><th>狀態</th><th>建立時間</th><th>變更密碼</th><th class="w-1"></th></tr></thead>
+  <tbody>
+  {% for u in users %}
+  <tr>
+    <td class="code">{{ u.username }}</td><td>{{ u.display_name }}</td>
+    <td>{% if u.active %}<span class="badge bg-green-lt">啟用</span>{% else %}<span class="badge bg-red-lt">停用</span>{% endif %}</td>
+    <td class="text-secondary text-nowrap">{{ u.created_at|roct }}</td>
+    <td><form method="post" action="/users/{{ u.id }}/password" class="input-group input-group-sm" style="max-width:260px">
+      <input class="form-control" name="password" type="password" required autocomplete="new-password" placeholder="新密碼" aria-label="{{ u.username }} 新密碼">
+      <button class="btn btn-icon" data-tip="更新密碼" aria-label="更新密碼">{{ icon('key') }}</button></form></td>
+    <td>{% if u.id != user.id %}<form method="post" action="/users/{{ u.id }}/toggle">
+      <button class="btn btn-icon btn-sm {{ 'btn-ghost-danger' if u.active else 'btn-ghost-success' }}" data-tip="{{ '停用帳號' if u.active else '啟用帳號' }}" aria-label="{{ '停用' if u.active else '啟用' }} {{ u.username }}">{{ icon('ban' if u.active else 'check') }}</button></form>{% endif %}</td>
+  </tr>
+  {% endfor %}
+  </tbody>
+</table></div></div>
+{% endblock %}

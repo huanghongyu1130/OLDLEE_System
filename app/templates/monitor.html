@@ -1,0 +1,207 @@
+{% extends "base.html" %}
+{% macro unavailable(what) %}<div class="card mb-4"><div class="card-body"><div class="empty py-3"><div class="empty-icon text-danger">{{ icon('alert') }}</div><p class="empty-title">{{ what }}暫時讀不到</p><p class="empty-subtitle text-secondary">{{ '資料庫連不上，' if not h.db_ok }}原因記在上面的「最近的錯誤與警告」。</p></div></div></div>{% endmacro %}
+{% macro ok_mark(good, good_text, bad_text) %}<span class="mon-state {{ 'is-ok' if good else 'is-bad' }}">{{ icon('check' if good else 'alert') }}{{ good_text if good else bad_text }}</span>{% endmacro %}
+{% block content %}
+<div class="page-header mb-3"><div class="row g-2 align-items-center">
+  <div class="col"><h2 class="page-title">{{ icon('monitor', 'page-title-icon') }}後台監控</h2>
+    <div class="text-secondary">系統、備份、AI、使用者與包裝單的即時狀況。每分鐘自動更新，最後檢查 <span class="code">{{ checked }}</span></div></div>
+  <div class="col-auto"><a class="btn" href="/monitor">{{ icon('refresh') }}立即更新</a></div>
+</div></div>
+
+{# ---------- 系統健康 ---------- #}
+<h3 class="mon-section">{{ icon('server') }}系統健康</h3>
+<div class="row row-cards mb-3">
+  <div class="col-sm-6 col-xl-3"><div class="card mon-tile"><div class="card-body">
+    <div class="mon-tile-head">{{ icon('database') }}資料庫</div>
+    {{ ok_mark(h.db_ok, '連線正常', '連不上') }}
+    <div class="text-secondary small mt-1">回應 {{ h.db_ms }} ms・大小 {{ h.db_size }}</div>
+  </div></div></div>
+  <div class="col-sm-6 col-xl-3"><div class="card mon-tile"><div class="card-body">
+    <div class="mon-tile-head">{{ icon('save') }}磁碟空間</div>
+    {{ ok_mark(not h.disk_low, '剩 ' ~ h.disk_free, '只剩 ' ~ h.disk_free) }}
+    <div class="progress progress-sm mt-2" title="可用 {{ h.disk_pct }}%"><div class="progress-bar {{ 'bg-danger' if h.disk_low else 'bg-primary' }}" style="width:{{ 100 - h.disk_pct }}%" aria-label="已使用 {{ 100 - h.disk_pct }}%"></div></div>
+    <div class="text-secondary small mt-1">共 {{ h.disk_total }}，已用 {{ 100 - h.disk_pct }}%</div>
+  </div></div></div>
+  <div class="col-sm-6 col-xl-3"><div class="card mon-tile"><div class="card-body">
+    <div class="mon-tile-head">{{ icon('image') }}上傳的照片</div>
+    <div class="mon-figure">{{ h.photos|num }} <small>張</small></div>
+    <div class="text-secondary small mt-1">佔 {{ h.photos_size }}</div>
+  </div></div></div>
+  <div class="col-sm-6 col-xl-3"><div class="card mon-tile"><div class="card-body">
+    <div class="mon-tile-head">{{ icon('clock') }}服務已運行</div>
+    <div class="mon-figure">{{ h.uptime }}</div>
+    <div class="text-secondary small mt-1">啟動於 {{ h.started }}</div>
+  </div></div></div>
+</div>
+
+<div class="card mb-4">
+  <div class="card-header"><h3 class="card-title">{{ icon('alert', 'me-2') }}最近的錯誤與警告</h3><span class="ms-2 text-secondary">服務重開後會清空</span></div>
+  {% if h.errors %}
+  <div class="list-group list-group-flush mon-errors">
+    {% for e in h.errors %}
+    <details class="list-group-item">
+      <summary class="d-flex gap-3 align-items-baseline">
+        <span class="badge {{ 'bg-red-lt' if e.level in ('ERROR', 'CRITICAL') else 'bg-yellow-lt' }}">{{ '錯誤' if e.level in ('ERROR', 'CRITICAL') else '警告' }}</span>
+        <span class="text-secondary text-nowrap code">{{ e.when }}</span><span class="text-truncate">{{ e.msg.split('\n')[0] }}</span>
+      </summary>
+      <pre class="mon-pre">{{ e.src }}
+{{ e.msg }}</pre>
+    </details>
+    {% endfor %}
+  </div>
+  {% else %}
+  <div class="card-body"><div class="empty py-3"><div class="empty-icon text-success">{{ icon('check') }}</div><p class="empty-title">沒有錯誤</p><p class="empty-subtitle text-secondary">從 {{ h.started }} 啟動到現在都正常。</p></div></div>
+  {% endif %}
+</div>
+
+{# ---------- 備份與 AI ---------- #}
+<h3 class="mon-section">{{ icon('cloud') }}備份與 AI</h3>
+{% if backup is none or ai is none %}{{ unavailable('備份與 AI 的狀況') }}{% else %}
+<div class="row row-cards mb-4">
+  <div class="col-lg-5"><div class="card h-100">
+    <div class="card-header"><h3 class="card-title">{{ icon('save', 'me-2') }}備份</h3><div class="card-actions"><a href="/settings" class="btn btn-ghost-secondary btn-sm">設定{{ icon('chevron', 'ms-1') }}</a></div></div>
+    <div class="card-body">
+      {{ ok_mark(not backup.alert, '備份正常', '需要注意') }}
+      {% if backup.alert %}<div class="text-secondary mt-2">{{ backup.alert }}</div>{% endif %}
+      <div class="datagrid mt-3">
+        <div class="datagrid-item"><div class="datagrid-title">上次成功</div><div class="datagrid-content">{{ backup.last_ok or '—' }}</div></div>
+        <div class="datagrid-item"><div class="datagrid-title">上次執行</div><div class="datagrid-content">{{ backup.last_run or '—' }}</div></div>
+        <div class="datagrid-item"><div class="datagrid-title">現在</div><div class="datagrid-content">{{ {'idle': '待命', 'queued': '等待主機接手', 'running': '備份中'}[backup.state] }}</div></div>
+        <div class="datagrid-item"><div class="datagrid-title">Google 雲端</div><div class="datagrid-content">{% if gd and gd.linked %}{{ icon('check', 'text-success') }} {{ gd.email or '已登入' }}{% else %}<span class="text-danger">{{ icon('alert') }} 未登入</span>{% endif %}</div></div>
+      </div>
+    </div>
+  </div></div>
+  <div class="col-lg-7"><div class="card h-100">
+    <div class="card-header"><h3 class="card-title">{{ icon('robot', 'me-2') }}AI 使用（最近 7 天）</h3></div>
+    <div class="card-body">
+      {% if ai.n %}
+      <div class="d-flex flex-wrap gap-4 mb-3">
+        <div><div class="text-secondary small">呼叫</div><div class="mon-figure">{{ ai.n|num }} <small>次</small></div></div>
+        <div><div class="text-secondary small">失敗</div><div class="mon-figure {{ 'text-danger' if ai.fail_pct >= 10 }}">{{ ai.fail|num }} <small>次（{{ ai.fail_pct }}%）</small></div></div>
+        <div><div class="text-secondary small">平均花</div><div class="mon-figure">{{ '%.1f'|format(ai.avg_s) }} <small>秒</small></div></div>
+      </div>
+      <table class="table table-sm table-vcenter mb-0"><thead><tr><th>用途</th><th class="text-end">次數</th><th class="text-end">失敗</th><th class="text-end">平均秒數</th></tr></thead><tbody>
+        {% for r in ai.by %}<tr><td>{{ r.purpose }}</td><td class="text-end">{{ r.n|num }}</td><td class="text-end {{ 'text-danger fw-bold' if r.fail }}">{{ r.fail|num }}</td><td class="text-end">{{ '%.1f'|format(r.avg_s) }}</td></tr>{% endfor %}
+      </tbody></table>
+      {% else %}
+      <div class="empty py-3"><div class="empty-icon">{{ icon('robot') }}</div><p class="empty-title">最近 7 天還沒有呼叫過 AI</p><p class="empty-subtitle text-secondary">拍照辨識、AI 助理、設定頁的「測試連線」都會記在這裡。</p></div>
+      {% endif %}
+      {% if ai.fails %}
+      <details class="mt-3"><summary class="text-danger">{{ icon('alert') }} 最近 {{ ai.fails|length }} 次失敗的原因</summary>
+        <div class="list-group list-group-flush mt-2">{% for f in ai.fails %}
+          <div class="list-group-item px-0"><span class="text-secondary code">{{ f.created_at|roct }}</span>　{{ f.purpose }}<div class="small text-secondary" style="overflow-wrap:anywhere">{{ f.error }}</div></div>
+        {% endfor %}</div>
+      </details>
+      {% endif %}
+    </div>
+  </div></div>
+</div>
+
+{% endif %}
+
+{# ---------- 使用者活動（只有系統管理員看得到：含登入失敗的來源 IP） ---------- #}
+{% if admin %}
+<h3 class="mon-section">{{ icon('users') }}使用者活動</h3>
+{% if us is none %}{{ unavailable('使用者活動') }}{% else %}
+<div class="row row-cards mb-4">
+  <div class="col-lg-8"><div class="card h-100">
+    <div class="card-header"><h3 class="card-title">{{ icon('user', 'me-2') }}帳號</h3><span class="ms-2 text-secondary">{{ us.online }} 人在線上（{{ online_minutes }} 分鐘內有操作）</span></div>
+    <div class="table-responsive"><table class="table table-vcenter card-table">
+      <thead><tr><th>人員</th><th>狀態</th><th class="text-end">今天操作</th><th class="text-end">7 天操作</th><th>上次登入</th></tr></thead>
+      <tbody>{% for p in us.people %}
+        <tr><td><div class="fw-bold">{{ p.name }}</div><div class="small text-secondary code">{{ p.username }}</div></td>
+          <td class="text-nowrap">{% if p.online %}<span class="mon-state is-ok"><span class="mon-dot"></span>在線上</span><div class="small text-secondary">{{ p.seen }}</div>
+              {% else %}<span class="text-secondary">離線</span>{% if p.seen %}<div class="small text-secondary">{{ p.seen }}</div>{% endif %}{% endif %}</td>
+          <td class="text-end">{{ p.today|num }}</td><td class="text-end">{{ p.week|num }}</td>
+          <td class="text-secondary text-nowrap">{{ p.last_login|roct if p.last_login else '—' }}</td></tr>
+      {% endfor %}</tbody>
+    </table></div>
+    <div class="card-footer small text-secondary">「在線上」以服務啟動後的操作為準；完整的逐筆紀錄在 <a href="/audit">操作紀錄</a>。</div>
+  </div></div>
+  <div class="col-lg-4"><div class="card h-100">
+    <div class="card-header"><h3 class="card-title">{{ icon('lock', 'me-2') }}登入失敗（7 天）</h3></div>
+    {% if us.failed %}
+    <div class="list-group list-group-flush">{% for a in us.failed %}
+      <div class="list-group-item"><div class="d-flex justify-content-between"><span class="fw-bold code">{{ a.target or '（空白）' }}</span><span class="text-secondary small">{{ a.created_at|roct }}</span></div>
+        <div class="small text-secondary">來源 {{ (a.detail or {}).get('ip') or '不明' }}</div></div>
+    {% endfor %}</div>
+    {% else %}
+    <div class="card-body"><div class="empty py-3"><div class="empty-icon text-success">{{ icon('lock') }}</div><p class="empty-title">沒有登入失敗</p></div></div>
+    {% endif %}
+  </div></div>
+</div>
+
+{% endif %}{% endif %}
+
+{# ---------- 營運數字 ---------- #}
+<h3 class="mon-section">{{ icon('progress') }}營運數字</h3>
+{% if ops is none %}{{ unavailable('營運數字') }}{% else %}
+<div class="row row-cards mb-3">
+  <div class="col-lg-7"><div class="card h-100">
+    <div class="card-header"><h3 class="card-title">{{ icon('calendar', 'me-2') }}最近 14 天每日包裝單</h3></div>
+    <div class="card-body">
+      <div class="mon-legend mb-2" aria-hidden="true">
+        <span><i class="mon-key is-new"></i>新進單 {{ ops.total_new }} 張</span><span><i class="mon-key is-ship"></i>出貨 {{ ops.total_shipped }} 張</span>
+      </div>
+      <div class="mon-axis" aria-hidden="true">最多 {{ ops.peak }} 張</div>
+      <div class="mon-bars" role="img" aria-label="最近 14 天每日新進單與出貨張數，詳細數字在下方表格">
+        {% for x in ops.days %}
+        <div class="mon-day {{ 'is-today' if loop.last }}" data-tip="{{ x.d.month }}/{{ x.d.day }}：新進單 {{ x.new }} 張、出貨 {{ x.shipped }} 張">
+          <div class="mon-pair">
+            <span class="mon-bar is-new" style="--h: {{ (x.new / ops.peak * 100)|round(1) }}%"></span>
+            <span class="mon-bar is-ship" style="--h: {{ (x.shipped / ops.peak * 100)|round(1) }}%"></span>
+          </div>
+          <div class="mon-day-label">{{ x.d.day }}</div>
+        </div>
+        {% endfor %}
+      </div>
+      <details class="mt-3"><summary class="text-secondary small">看數字表格</summary>
+        <table class="table table-sm mt-2 mb-0"><thead><tr><th>日期</th><th class="text-end">新進單</th><th class="text-end">出貨</th></tr></thead><tbody>
+          {% for x in ops.days|reverse %}<tr><td>{{ x.d|roc }}</td><td class="text-end">{{ x.new }}</td><td class="text-end">{{ x.shipped }}</td></tr>{% endfor %}
+        </tbody></table></details>
+    </div>
+  </div></div>
+  <div class="col-lg-5"><div class="card h-100">
+    <div class="card-header"><h3 class="card-title">{{ icon('clock', 'me-2') }}停留太久的包裝單</h3><span class="ms-2 text-secondary">同一個狀態超過 {{ stuck_days }} 天</span></div>
+    {% if ops.stuck %}
+    <div class="list-group list-group-flush mon-stuck">{% for s in ops.stuck[:12] %}
+      <a class="list-group-item list-group-item-action d-flex align-items-center gap-2" href="/packing/{{ s.o.id }}">
+        <span class="code">{{ s.o.order_nos or '—' }}</span>{{ st_badge(s.o.status) }}<span class="ms-auto {{ 'text-danger fw-bold' if s.days >= stuck_days * 2 }}">{{ s.days }} 天</span>
+      </a>{% endfor %}
+      {% if ops.stuck|length > 12 %}<div class="list-group-item text-secondary small">還有 {{ ops.stuck|length - 12 }} 張</div>{% endif %}
+    </div>
+    {% else %}
+    <div class="card-body"><div class="empty py-3"><div class="empty-icon text-success">{{ icon('check') }}</div><p class="empty-title">沒有卡住的單</p></div></div>
+    {% endif %}
+  </div></div>
+</div>
+<div class="card mb-3">
+  <div class="card-header"><h3 class="card-title">{{ icon('box', 'me-2') }}包材消耗（最近 4 週）</h3><span class="ms-2 text-secondary">跟前 4 週比較</span></div>
+  {% if ops.mats %}
+  <div class="table-responsive"><table class="table table-vcenter card-table">
+    <thead><tr><th>包材</th><th class="w-50">最近 4 週用量</th><th class="text-end">前 4 週</th><th class="text-end">變化</th><th class="text-end">目前可用</th></tr></thead>
+    <tbody>{% for x in ops.mats %}{% set chg = ((x.cur - x.prev) / x.prev * 100)|round|int if x.prev else None %}
+      <tr><td class="text-nowrap"><a href="/materials/{{ x.m.id }}">{{ x.m.name }}</a></td>
+        <td><div class="d-flex align-items-center gap-2"><div class="mon-hbar"><span style="--w: {{ (x.cur / ops.mat_top * 100)|round(1) }}%"></span></div><span class="text-nowrap text-end mon-hbar-num">{{ x.cur|num }} {{ x.m.unit }}</span></div></td>
+        <td class="text-end text-secondary">{{ x.prev|num }}</td>
+        <td class="text-end text-nowrap">{% if chg is none %}<span class="text-secondary">新</span>{% elif chg > 0 %}{{ icon('up', 'text-secondary') }} {{ chg }}%{% elif chg < 0 %}{{ icon('down', 'text-secondary') }} {{ -chg }}%{% else %}持平{% endif %}</td>
+        <td class="text-end {{ 'text-danger fw-bold' if x.m.available < x.m.safety_qty }}">{{ x.m.available|num }}</td></tr>
+    {% endfor %}</tbody>
+  </table></div>
+  {% else %}
+  <div class="card-body"><div class="empty py-3"><div class="empty-icon">{{ icon('box') }}</div><p class="empty-title">最近 8 週沒有出貨扣包材</p></div></div>
+  {% endif %}
+</div>
+
+{% endif %}
+
+<script>
+  // 每分鐘自動更新；分頁在背景時不更新，回到前景再補一次
+  (() => {
+    let last = Date.now();
+    const tick = () => { if (document.visibilityState === "visible" && Date.now() - last >= 60000 && !document.querySelector("details[open]")) location.reload(); };
+    setInterval(tick, 5000);
+    document.addEventListener("visibilitychange", tick);
+  })();
+</script>
+{% endblock %}

@@ -1,0 +1,20 @@
+{% extends "base.html" %}
+{% block content %}
+<div class="page-header mb-3"><div class="row g-2 align-items-center">
+  <div class="col"><h2 class="page-title">{{ icon('bolt', 'page-title-icon') }}料件</h2><div class="text-secondary">依「客戶＋規格＋品項」彙總所有總表列。預扣後＝總額－已出貨－預扣；剩餘量＝總額－已出貨。總額沒填的列是「不限量」，不算進剩餘量。</div></div>
+  <div class="col-auto"><a class="btn btn-icon" href="/parts/export" data-tip="匯出 Excel" aria-label="匯出 Excel">{{ icon('download') }}</a></div>
+</div></div>
+<div class="card"><div class="table-responsive"><table class="table table-vcenter card-table">
+  <thead><tr><th>客戶</th><th>規格</th><th>品項</th><th class="text-end">預扣後</th><th class="text-end">剩餘量</th><th class="text-end">總額</th><th class="text-end">預扣</th><th class="text-end">已出貨</th></tr></thead>
+  <tbody>
+  {% for p in parts %}
+  <tr><td>{{ p.customer }}</td><td class="fw-bold">{{ p.spec }}</td><td>{{ p.item_code }} <span class="text-secondary">{{ p.item_desc }}</span></td>
+    {% if p.total is not none %}
+    <td class="text-end fw-bold">{{ p.after|num }}</td><td class="text-end">{{ p.remain|num }}</td>
+    <td class="text-end">{{ p.total|num }}{% if p.unl_rows %}<div class="small text-secondary">＋不限量 {{ p.unl_rows }} 列</div>{% endif %}</td>
+    {% else %}<td class="text-end text-secondary" colspan="3">不限量</td>{% endif %}
+    <td class="text-end">{{ (p.reserved + p.unl_reserved)|num }}</td><td class="text-end">{{ (p.shipped + p.unl_shipped)|num }}</td></tr>
+  {% else %}<tr><td colspan="8"><div class="empty"><div class="empty-icon">{{ icon('bolt') }}</div><p class="empty-title">還沒有料件</p><p class="empty-subtitle text-secondary">建立總表後會出現。</p></div></td></tr>{% endfor %}
+  </tbody>
+</table></div></div>
+{% endblock %}

@@ -1,0 +1,133 @@
+<!doctype html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#1B2333">
+<title>{% block title %}包裝庫存系統{% endblock %}</title>
+<link rel="stylesheet" href="/static/vendor/tabler/css/tabler.min.css">
+<link rel="stylesheet" href="/static/vendor/tabler-icons/tabler-icons.min.css">
+<link rel="stylesheet" href="/static/app.css?v=12">
+<script src="/static/vendor/tabler/js/tabler.min.js" defer></script>
+<script src="/static/vendor/marked.min.js" defer></script>
+<script src="/static/vendor/purify.min.js" defer></script>
+<script src="/static/app.js?v=20"></script>
+<script defer src="/static/vendor/alpine.min.js"></script>
+</head>
+<body>
+{% if user %}
+{% set p = request.url.path %}
+{% set nav = [
+  ('/', 'home', '首頁', p == '/'),
+  ('/upload', 'camera', '拍照上傳', p.startswith('/upload')),
+  ('/packing', 'file', '包裝單', p.startswith('/packing')),
+  ('/masters', 'sheet', '總表', p.startswith('/masters')),
+  ('/parts', 'bolt', '料件', p.startswith('/parts')),
+  ('/materials', 'box', '包材', p.startswith('/materials')),
+  ('/customers', 'users', '客戶', p.startswith('/customers')),
+  ('/audit', 'history', '操作紀錄', p.startswith('/audit')),
+  ('/monitor', 'monitor', '後台監控', p.startswith('/monitor')),
+  ('/users', 'key', '帳號', p.startswith('/users')),
+  ('/settings', 'settings', '設定', p.startswith('/settings')),
+] %}
+<div class="page">
+  <aside class="navbar navbar-vertical navbar-expand-lg" data-bs-theme="dark">
+    <div class="container-fluid">
+      <button class="navbar-toggler" type="button" data-bs-toggle="collapse" data-bs-target="#sidebar-menu" aria-controls="sidebar-menu" aria-expanded="false" aria-label="開啟選單">
+        <span class="navbar-toggler-icon"></span>
+      </button>
+      <a href="/" class="navbar-brand navbar-brand-autodark">{{ icon('box') }}<span class="ms-2">包裝庫存</span></a>
+      <div class="navbar-nav flex-row d-lg-none">
+        <a href="/upload" class="nav-link px-2" data-tip="拍照上傳" aria-label="拍照上傳">{{ icon('camera', 'fs-2') }}</a>
+      </div>
+      <div class="collapse navbar-collapse" id="sidebar-menu">
+        <ul class="navbar-nav pt-lg-3">
+          {% for href, ic, label, on in nav %}
+          <li class="nav-item {{ 'active' if on }}">
+            <a class="nav-link" href="{{ href }}" {% if on %}aria-current="page"{% endif %}>
+              <span class="nav-link-icon d-md-none d-lg-inline-block">{{ icon(ic) }}</span>
+              <span class="nav-link-title">{{ label }}</span>
+            </a>
+          </li>
+          {% endfor %}
+          <li class="nav-item mt-lg-3">
+            <a class="nav-link" href="/logout">
+              <span class="nav-link-icon d-md-none d-lg-inline-block">{{ icon('logout') }}</span>
+              <span class="nav-link-title">登出（{{ user.display_name }}）</span>
+            </a>
+          </li>
+        </ul>
+      </div>
+    </div>
+  </aside>
+  <div class="page-wrapper">
+    <div class="page-body mt-3">
+      <div class="container-xl">
+        {% if flash %}
+        <script>(() => { const u = new URL(location.href); ["msg", "kind", "saved"].forEach(k => u.searchParams.delete(k)); history.replaceState(history.state, "", u); })();</script>
+        <div class="alert alert-{{ 'danger' if flash_kind == 'bad' else 'success' }} d-flex align-items-center gap-2 flash" role="status">
+          {{ icon('alert' if flash_kind == 'bad' else 'check') }}<div>{{ flash }}</div>
+        </div>
+        {% endif %}
+        {% block content %}{% endblock %}
+      </div>
+    </div>
+  </div>
+</div>
+
+<div x-data="chatBox()" @keydown.escape.window="open = false">
+  <button type="button" class="btn btn-primary chat-fab shadow" x-show="!open" x-transition.opacity.duration.150ms @click="open = true; scroll(); $nextTick(() => $refs.q.focus())" aria-label="開啟 AI 助理">
+    {{ icon('robot') }}AI 助理<span class="badge bg-white text-primary ms-2" x-show="log.length" x-text="log.filter(m => m.role === 'assistant').length" x-cloak></span>
+  </button>
+  <div class="card chat-panel shadow-lg" x-show="open" x-cloak role="dialog" aria-label="AI 助理"
+       x-transition:enter="chat-enter" x-transition:enter-start="chat-from" x-transition:leave="chat-leave" x-transition:leave-end="chat-from">
+    <div class="card-header">
+      <h3 class="card-title">{{ icon('robot', 'me-2') }}AI 助理</h3>
+      <div class="card-actions btn-list">
+        <button type="button" class="btn btn-sm btn-ghost-secondary" x-show="log.length" @click="log = []">{{ icon('trash') }}清除</button>
+        <button type="button" class="btn btn-sm btn-icon btn-ghost-secondary" @click="open = false" aria-label="收起 AI 助理">{{ icon('x') }}</button>
+      </div>
+    </div>
+    <div class="card-body chat-body" x-ref="body">
+      <template x-if="!log.length">
+        <div class="text-secondary">
+          <p class="mb-2">用一般的話問庫存與包裝單狀況，也可以請它新增包材、入庫、調整、設安全量，或推進／退回包裝單（會直接寫入，並記在操作紀錄）。對話在重新整理或換頁後會清空。</p>
+          <div class="d-flex flex-column align-items-start gap-2">
+            <template x-for="ex in ['哪些包材低於安全量？', '目前製作中的包裝單有哪些？', '小袋 20x25cm 進貨 5000 個']">
+              <button type="button" class="btn btn-sm btn-outline-primary" @click="ask(ex)" x-text="ex"></button>
+            </template>
+          </div>
+        </div>
+      </template>
+      <template x-for="(m, i) in log" :key="i">
+        <div class="mb-3 d-flex flex-column">
+          <div x-show="m.role === 'user'" class="chat-q alert alert-primary mb-0 py-2" x-text="m.text"></div>
+          <div x-show="m.role !== 'user' && !m.error" class="chat-a" x-html="m.role !== 'user' && !m.error ? md(m.text) : ''"></div>
+          <div x-show="m.error" class="alert alert-danger mb-0" x-text="m.text"></div>
+          <template x-if="m.actions && m.actions.length">
+            <div class="card card-sm mt-2"><div class="card-body py-2">
+              <div class="small text-secondary mb-1">已寫入資料：</div>
+              <template x-for="a in m.actions"><div class="small" :class="a.ok ? 'text-success' : 'text-danger'"><span x-text="(a.ok ? '✓ ' : '✗ ') + a.summary"></span></div></template>
+              <a href="" class="small" x-show="m.actions.some(a => a.ok)">重新整理頁面看最新數字</a>
+            </div></div>
+          </template>
+          <details x-show="m.queries && m.queries.length" class="text-secondary small mt-1"><summary>查詢語句</summary>
+            <template x-for="s in (m.queries || [])"><pre class="mt-1" style="white-space:pre-wrap" x-text="s"></pre></template>
+          </details>
+        </div>
+      </template>
+      <div x-show="busy" class="text-secondary"><span class="spinner-border spinner-border-sm me-2"></span>查詢中…</div>
+    </div>
+    <div class="card-footer">
+      <form class="input-group" @submit.prevent="send()">
+        <input class="form-control" x-ref="q" x-model="q" placeholder="輸入問題…" :disabled="busy" aria-label="問題">
+        <button class="btn btn-primary" :disabled="busy || !q.trim()">{{ icon('send') }}送出</button>
+      </form>
+    </div>
+  </div>
+</div>
+{% else %}
+{% block bare %}{% endblock %}
+{% endif %}
+</body>
+</html>

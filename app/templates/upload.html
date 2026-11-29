@@ -1,0 +1,91 @@
+{% extends "base.html" %}
+{% block content %}
+<script type="application/json" id="sheets">{{ sheets|tojson }}</script>
+<div class="page-header mb-3"><div class="row g-2 align-items-center">
+  <div class="col"><h2 class="page-title">{{ icon('camera', 'page-title-icon') }}拍照上傳</h2><div class="text-secondary">拍下客戶傳真的單據，系統會辨識內容，核對後才寫入。</div></div>
+</div></div>
+<div class="row row-cards">
+  <div class="col-lg-6">
+    <form class="card" method="post" action="/upload/packing" enctype="multipart/form-data" x-data="{ busy: false, name: '', cid: '' }" @submit="busy = true">
+      <div class="card-header"><h3 class="card-title">{{ icon('file', 'me-2') }}包裝單</h3></div>
+      <div class="card-body">
+        {% if customers %}
+        <div class="mb-3"><label class="form-label required">客戶</label>
+          <select class="form-select" name="customer_id" x-model="cid" required><option value="">請選擇</option>{% for c in customers %}<option value="{{ c.id }}">{{ c.code }} {{ c.name }}</option>{% endfor %}</select></div>
+        <label class="drop card card-body align-items-center justify-content-center text-center mb-3">
+          <input type="file" name="file" accept="image/*" capture="environment" required class="d-none" @change="name = $event.target.files[0]?.name || ''">
+          {{ icon('camera', 'fs-1 mb-2') }}<div x-text="name || '點這裡拍照或選擇照片'"></div>
+        </label>
+        <p class="text-secondary">一次一張。會辨識單號、訂單號碼、規格、包裝方式和數量，只讀印刷字，並對應到這個客戶的總表。</p>
+        {% else %}
+        <div class="alert alert-warning d-flex gap-2 mb-0">{{ icon('alert') }}<div>請先到 <a href="/customers">客戶</a> 頁新增客戶。</div></div>
+        {% endif %}
+      </div>
+      {% if customers %}
+      <div class="card-footer d-flex gap-2">
+        <button class="btn btn-primary" :disabled="busy"><span x-show="busy" class="spinner-border spinner-border-sm me-2" x-cloak></span><span x-text="busy ? '辨識中，約 30～90 秒…' : '上傳並辨識'"></span></button>
+        <a class="btn ms-auto" :class="!cid && 'disabled'" :href="cid ? `/upload/packing/new?customer_id=${cid}` : '#'" :aria-disabled="!cid" data-tip="先選客戶">{{ icon('edit') }}手動建立</a>
+      </div>
+      {% endif %}
+    </form>
+  </div>
+
+  <div class="col-lg-6">
+    <form class="card" method="post" action="/upload/master" enctype="multipart/form-data" x-data="pageUpload()" @submit="submit($event)">
+      <div class="card-header"><h3 class="card-title">{{ icon('sheet', 'me-2') }}總表（包裝明細）</h3></div>
+      <div class="card-body">
+        {% if customers %}
+        <div class="mb-3"><label class="form-label required">客戶</label>
+          <select class="form-select" name="customer_id" x-model="cid" @change="merge = ''" required><option value="">請選擇</option>{% for c in customers %}<option value="{{ c.id }}">{{ c.code }} {{ c.name }}</option>{% endfor %}</select>
+          <template x-if="sheets[cid]"><div class="form-hint">這個客戶已經有總表「<a :href="`/masters/${sheets[cid].id}`" x-text="sheets[cid].name" target="_blank"></a>」（<span x-text="sheets[cid].rows"></span> 列），上傳前會問你要不要併入。</div></template></div>
+        <input type="hidden" name="merge" :value="merge">
+        <input type="file" name="files" multiple class="d-none" x-ref="out">
+        <template x-if="pages.length">
+          <div class="row g-2 mb-2">
+            <template x-for="(pg, i) in pages" :key="pg.url">
+              <div class="col-4 col-sm-3">
+                <div class="card card-sm">
+                  <img :src="pg.url" class="card-img-top" style="aspect-ratio:3/4;object-fit:cover" :alt="`第 ${i + 1} 頁`">
+                  <div class="card-body p-1 d-flex align-items-center">
+                    <span class="small" x-text="`第 ${i + 1} 頁`"></span>
+                    <button type="button" class="btn btn-sm btn-icon btn-ghost-danger ms-auto" @click="remove(i)" :disabled="busy" :aria-label="`移除第 ${i + 1} 頁`">{{ icon('x') }}</button>
+                  </div>
+                </div>
+              </div>
+            </template>
+          </div>
+        </template>
+        <label class="drop card card-body align-items-center justify-content-center text-center mb-3" :style="pages.length ? 'min-height:0' : ''">
+          <input type="file" accept="image/*" multiple class="d-none" @change="add($event)" :disabled="busy">
+          {{ icon('camera', 'fs-1 mb-2') }}<div x-text="pages.length ? `再加一頁（已 ${pages.length} 頁）` : '點這裡拍照或選擇照片（可多頁）'"></div>
+        </label>
+        <p class="text-secondary">總表有幾頁就拍幾張，可以一張一張加，也可以一次選多張；順序就是頁序。每頁分開辨識，同時處理 3 頁。辨識前請先在「包材」建好袋子、盒子、外箱和棧板，系統才對應得到。</p>
+        {% else %}
+        <div class="alert alert-warning d-flex gap-2 mb-0">{{ icon('alert') }}<div>請先到 <a href="/customers">客戶</a> 頁新增客戶。</div></div>
+        {% endif %}
+      </div>
+      {% if customers %}
+      <div class="card-footer d-flex gap-2">
+        <button class="btn btn-primary" :disabled="busy || pages.length === 0"><span x-show="busy" class="spinner-border spinner-border-sm me-2" x-cloak></span><span x-text="busy ? `辨識 ${pages.length} 頁中，約 ${estimate()}…` : (pages.length ? `上傳 ${pages.length} 頁並辨識` : '上傳並辨識')"></span></button>
+        <a class="btn ms-auto" href="/masters/new">{{ icon('edit') }}手動建立</a>
+      </div>
+      {% endif %}
+      <template x-if="ask">
+        <div class="modal modal-blur d-block" tabindex="-1" @keydown.escape.window="ask = null" style="background:rgba(0,0,0,.4)">
+          <div class="modal-dialog modal-dialog-centered modal-sm"><div class="modal-content">
+            <div class="modal-body">
+              <div class="modal-title">這個客戶已經有總表</div>
+              <div>「<span x-text="ask.name"></span>」已有 <span x-text="ask.rows"></span> 列。一個客戶只會有一份總表，這次上傳的 <span x-text="pages.length"></span> 頁要併入這份總表嗎？</div>
+              <div class="text-secondary small mt-2">併入時，跟既有列完全相同的列不會重複加入；辨識完一樣會先讓你核對。</div>
+            </div>
+            <div class="modal-footer">
+              <button type="button" class="btn me-auto" @click="ask = null">取消</button>
+              <button type="button" class="btn btn-primary" @click="confirmMerge()">{{ icon('check') }}併入</button>
+            </div>
+          </div></div>
+        </div>
+      </template>
+    </form>
+  </div>
+</div>
+{% endblock %}

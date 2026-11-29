@@ -1,0 +1,63 @@
+{% extends "base.html" %}
+{% block content %}
+<div class="page-header mb-3"><div class="row g-2 align-items-center">
+  <div class="col-auto"><a class="btn btn-icon btn-ghost-secondary" href="/materials" data-tip="回包材列表" aria-label="回包材列表">{{ icon('back') }}</a></div>
+  <div class="col"><h2 class="page-title gap-2">{{ icon('box', 'page-title-icon') }}{{ m.name }} <span class="badge bg-secondary-lt">{{ m.category }}</span>{% if not m.active %}<span class="badge">停用</span>{% endif %}</h2>
+    {% if m.spec %}<div class="text-secondary">{{ m.spec }}</div>{% endif %}</div>
+  <div class="col-auto"><a class="btn btn-icon" href="/materials/{{ m.id }}/export" data-tip="匯出異動 Excel" aria-label="匯出異動 Excel">{{ icon('download') }}</a></div>
+</div></div>
+
+{% set low = m.available < 0 or (m.safety_qty and m.available < m.safety_qty) %}
+<div class="row row-cards mb-3">
+  {% for label, v in [('預扣後', m.available), ('目前總額', m.stock_qty), ('預扣中', m.reserved_qty), ('安全量', m.safety_qty)] %}
+  <div class="col-6 col-lg-3"><div class="card card-sm"><div class="card-body">
+    <div class="subheader">{{ label }}</div>
+    <div class="h1 mb-0 {{ 'text-danger' if loop.first and low }}">{{ v|num }} <span class="fs-5 text-secondary">{{ m.unit }}</span></div>
+  </div></div></div>
+  {% endfor %}
+</div>
+
+<div class="row row-cards mb-3">
+  <div class="col-lg-6">
+    <form class="card h-100" method="post" action="/materials/{{ m.id }}/stock">
+      <div class="card-header"><h3 class="card-title">{{ icon('inbound', 'me-2') }}入庫／盤點調整</h3></div>
+      <div class="card-body"><div class="row g-2">
+        <div class="col-6"><label class="form-label">類型</label><select class="form-select" name="kind"><option>入庫</option><option value="調整">調整（可輸入負數）</option></select></div>
+        <div class="col-6"><label class="form-label required">數量</label><input class="form-control" name="qty" type="number" required></div>
+        <div class="col-12"><label class="form-label">備註</label><input class="form-control" name="note"></div>
+      </div></div>
+      <div class="card-footer text-end"><button class="btn btn-primary">{{ icon('check') }}送出</button></div>
+    </form>
+  </div>
+  <div class="col-lg-6">
+    <form class="card h-100" method="post" action="/materials/{{ m.id }}/edit">
+      <div class="card-header"><h3 class="card-title">{{ icon('edit', 'me-2') }}基本資料</h3></div>
+      <div class="card-body"><div class="row g-2">
+        <div class="col-md-6"><label class="form-label required">名稱</label><input class="form-control" name="name" value="{{ m.name }}" required></div>
+        <div class="col-md-6"><label class="form-label">分類</label><select class="form-select" name="category">{% for c in MATERIAL_CATEGORIES %}<option {{ 'selected' if c == m.category }}>{{ c }}</option>{% endfor %}</select></div>
+        <div class="col-md-6"><label class="form-label">規格</label><input class="form-control" name="spec" value="{{ m.spec }}"></div>
+        <div class="col-6 col-md-3"><label class="form-label">單位</label><input class="form-control" name="unit" value="{{ m.unit }}"></div>
+        <div class="col-6 col-md-3"><label class="form-label">安全量</label><input class="form-control" name="safety_qty" type="number" value="{{ m.safety_qty }}" min="0"></div>
+        <div class="col-12"><label class="form-check form-switch mb-0"><input class="form-check-input" type="checkbox" name="active" value="1" {{ 'checked' if m.active }}><span class="form-check-label">啟用</span></label></div>
+      </div></div>
+      <div class="card-footer text-end"><button class="btn">{{ icon('save') }}儲存</button></div>
+    </form>
+  </div>
+</div>
+
+<div class="card">
+  <div class="card-header"><h3 class="card-title">{{ icon('history', 'me-2') }}異動紀錄</h3></div>
+  <div class="table-responsive"><table class="table table-vcenter card-table">
+    <thead><tr><th>時間</th><th>類型</th><th class="text-end">總額異動</th><th class="text-end">預扣異動</th><th>包裝單</th><th>操作者</th><th>備註</th></tr></thead>
+    <tbody>
+    {% for t in txns %}
+    <tr><td class="text-secondary text-nowrap">{{ t.created_at|roct }}</td><td>{{ t.kind }}</td>
+      <td class="text-end {{ 'text-danger' if t.stock_delta < 0 }}">{{ '%+d'|format(t.stock_delta) if t.stock_delta else '' }}</td>
+      <td class="text-end">{{ '%+d'|format(t.reserved_delta) if t.reserved_delta else '' }}</td>
+      <td>{% if t.packing_order_id %}<a href="/packing/{{ t.packing_order_id }}">#{{ t.packing_order_id }}</a>{% endif %}</td>
+      <td>{{ t.user.display_name if t.user else '' }}</td><td class="text-secondary">{{ t.note }}</td></tr>
+    {% else %}<tr><td colspan="7" class="text-secondary">尚無異動</td></tr>{% endfor %}
+    </tbody>
+  </table></div>
+</div>
+{% endblock %}

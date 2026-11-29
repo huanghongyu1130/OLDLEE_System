@@ -1,0 +1,28 @@
+{% extends "base.html" %}
+{% block content %}
+<div class="page-header mb-3"><div class="row g-2 align-items-center">
+  <div class="col"><h2 class="page-title">{{ icon('sheet', 'page-title-icon') }}總表</h2><div class="text-secondary">{{ sheets|length }} 份</div></div>
+  <div class="col-auto"><div class="btn-list">
+    <a class="btn btn-icon" href="/masters/new" data-tip="手動建立" aria-label="手動建立">{{ icon('plus') }}</a>
+    <a class="btn btn-primary" href="/upload">{{ icon('camera') }}拍照建立</a>
+  </div></div>
+</div></div>
+<div class="card"><div class="table-responsive"><table class="table table-vcenter card-table">
+  <thead><tr><th>總表</th><th>客戶</th><th class="text-end">列數</th><th>進度</th><th class="text-end">預扣後／剩餘量／總額</th><th>建立</th></tr></thead>
+  <tbody>
+  {% for s, g in sheets %}
+  <tr><td><a href="/masters/{{ s.id }}">{{ s.name }}</a></td><td>{{ s.customer.code }}</td><td class="text-end">{{ g.rows }}</td>
+    <td style="min-width:160px">{% if g.total %}
+      <div class="progress progress-sm" data-tip="有總額的列：已出貨 {{ g.shipped|num }}／預扣 {{ g.reserved|num }}">
+        <div class="progress-bar bg-green" style="width:{{ g.pct_shipped }}%"></div>
+        <div class="progress-bar bg-yellow" style="width:{{ g.pct_reserved }}%"></div>
+      </div>{% elif g.rows %}<span class="text-secondary">全部不限量</span>{% endif %}
+      {% if g.unl_rows and g.total is not none %}<div class="small text-secondary mt-1">另有不限量 {{ g.unl_rows }} 列，已出貨 {{ g.unl_shipped|num }}</div>
+      {% elif g.unl_rows %}<div class="small text-secondary mt-1">已出貨 {{ g.unl_shipped|num }}</div>{% endif %}</td>
+    <td class="text-end text-nowrap">{% if g.total is not none %}<b>{{ g.after|num }}</b>／{{ g.remain|num }}／{{ g.total|num }}{% elif g.rows %}不限量{% else %}—{% endif %}</td>
+    <td class="text-secondary text-nowrap">{{ s.created_at|roc }}</td></tr>
+  {% else %}<tr><td colspan="6"><div class="empty"><div class="empty-icon">{{ icon('sheet') }}</div><p class="empty-title">還沒有總表</p>
+    <div class="empty-action"><a class="btn btn-primary" href="/upload">{{ icon('camera') }}拍照建立</a></div></div></td></tr>{% endfor %}
+  </tbody>
+</table></div></div>
+{% endblock %}

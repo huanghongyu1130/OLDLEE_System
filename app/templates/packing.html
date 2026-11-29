@@ -1,0 +1,44 @@
+{% extends "base.html" %}
+{% block content %}
+<div class="page-header mb-3"><div class="row g-2 align-items-center">
+  <div class="col"><h2 class="page-title">{{ icon('file', 'page-title-icon') }}包裝單</h2><div class="text-secondary">{{ orders|length }} 張</div></div>
+  <div class="col-auto"><div class="btn-list">
+    <a class="btn btn-icon" href="/packing/export?status={{ f.status }}&customer_id={{ f.customer_id }}&q={{ f.q|urlencode }}" data-tip="匯出 Excel" aria-label="匯出 Excel">{{ icon('download') }}</a>
+    <a class="btn btn-icon" href="/upload/packing/new" data-tip="手動建立" aria-label="手動建立">{{ icon('plus') }}</a>
+    <a class="btn btn-primary" href="/upload">{{ icon('camera') }}拍照上傳</a>
+  </div></div>
+</div></div>
+
+<form class="card mb-3" method="get"><div class="card-body"><div class="row g-2 align-items-end">
+  <div class="col-6 col-md-2"><label class="form-label">狀態</label>
+    <select class="form-select" name="status"><option value="">全部</option>{% for s in STATUSES %}<option {{ 'selected' if s == f.status }}>{{ s }}</option>{% endfor %}</select></div>
+  <div class="col-6 col-md-2"><label class="form-label">客戶</label>
+    <select class="form-select" name="customer_id"><option value="">全部</option>{% for c in customers %}<option value="{{ c.id }}" {{ 'selected' if c.id|string == f.customer_id }}>{{ c.code }}</option>{% endfor %}</select></div>
+  <div class="col-12 col-md"><label class="form-label">搜尋</label>
+    <input class="form-control" name="q" value="{{ f.q }}" placeholder="訂單號碼、單號、規格、CUST PART"></div>
+  <div class="col-auto"><div class="btn-list">
+    <button class="btn">{{ icon('filter') }}篩選</button>
+    {% if f.status or f.customer_id or f.q %}<a class="btn btn-icon btn-ghost-secondary" href="/packing" data-tip="清除篩選" aria-label="清除篩選">{{ icon('x') }}</a>{% endif %}
+  </div></div>
+</div></div></form>
+
+<div class="card"><div class="table-responsive"><table class="table table-vcenter card-table">
+  <thead><tr><th>訂單號碼</th><th>客戶</th><th>規格</th><th class="text-end">數量（支）</th><th class="text-end">袋盒／箱／架</th><th>狀態</th><th>單號</th><th>日期</th></tr></thead>
+  <tbody>
+  {% for o in orders %}{% for it in o.items %}
+  <tr>
+    <td class="text-nowrap"><a class="code" href="/packing/{{ o.id }}">{{ it.order_no }}</a> <span class="text-secondary">{{ it.line_no }}</span>{% if o.batch_no > 1 %} <span class="badge bg-azure-lt">第 {{ o.batch_no }} 批</span>{% endif %}</td>
+    <td>{{ o.customer.code }}</td>
+    <td>{{ it.spec }} <span class="text-secondary">{{ it.cust_part }}</span></td>
+    <td class="text-end">{{ it.qty|num }}</td>
+    <td class="text-end text-nowrap">{{ it.packs|num }}／{{ it.boxes|num }}／{{ it.pallets|num }}</td>
+    <td class="text-nowrap">{{ st_badge(o.status) }}
+      {% if o.result %}<span class="badge {{ 'bg-red-lt' if o.result == '超重退板' else 'bg-green-lt' }}">{{ o.result }}{% if o.returned_pallets %} {{ o.returned_pallets }} 板{% endif %}</span>{% endif %}</td>
+    <td class="text-secondary code">{{ o.sheet_no }}</td><td class="text-secondary text-nowrap">{{ o.sheet_date|roc }}</td>
+  </tr>
+  {% endfor %}{% else %}
+  <tr><td colspan="8"><div class="empty"><div class="empty-icon">{{ icon('file') }}</div><p class="empty-title">沒有符合的包裝單</p></div></td></tr>
+  {% endfor %}
+  </tbody>
+</table></div></div>
+{% endblock %}

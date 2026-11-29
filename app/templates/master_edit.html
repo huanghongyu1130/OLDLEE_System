@@ -1,0 +1,227 @@
+{% extends "base.html" %}
+{% block content %}
+<script type="application/json" id="init">{{ init|tojson }}</script>
+<div x-data="masterEditor()" x-cloak @ai-actions.window="applyAi($event.detail)">
+  <div class="page-header mb-3"><div class="row g-2 align-items-center">
+    <div class="col-auto"><a class="btn btn-icon btn-ghost-secondary" href="/masters" data-tip="回總表列表" aria-label="回總表列表">{{ icon('back') }}</a></div>
+    <div class="col"><h2 class="page-title">{{ icon('sheet', 'page-title-icon') }}{{ title }}</h2>{% if review %}<div class="text-secondary">請逐列核對，紅框是需要補的欄位。</div>{% endif %}</div>
+    <div class="col-auto"><div class="btn-list">
+      {% if sheet_obj %}<a class="btn btn-icon" href="/masters/{{ sheet_obj.id }}/export" data-tip="匯出 Excel" aria-label="匯出 Excel">{{ icon('download') }}</a>{% endif %}
+      <button class="btn btn-primary" @click="save()" :disabled="saving || problems().length > 0">
+        <span x-show="saving" class="spinner-border spinner-border-sm me-2"></span>{{ icon('check' if review else 'save') }}{{ '確認寫入' if review else '儲存' }}</button>
+    </div></div>
+  </div></div>
+
+  <template x-if="error"><div class="alert alert-danger d-flex gap-2">{{ icon('alert') }}<div>辨識失敗：<span x-text="error"></span>。照片已保存，可以在下方手動輸入。</div></div></template>
+  <template x-if="warnings.length">
+    <details class="alert alert-warning" :open="warnings.length <= 3">
+      <summary class="fw-bold">{{ icon('info', 'me-1') }}辨識提醒 <span x-text="warnings.length"></span> 則（點開查看）</summary>
+      <ul class="mb-0 mt-2"><template x-for="w in warnings"><li x-text="w"></li></template></ul>
+    </details>
+  </template>
+  <div class="alert alert-danger" x-show="msg" x-text="msg"></div>
+  <template x-if="sheet.merge_into">
+    <div class="alert alert-info d-flex gap-2">{{ icon('info') }}<div>這個客戶已經有總表「<a :href="`/masters/${sheet.merge_into.id}`" target="_blank" x-text="sheet.merge_into.name"></a>」，按「確認寫入」會把下面的列併進去；跟既有列相同的不會重複加入。</div></div>
+  </template>
+  <template x-if="dup">
+    <div class="modal modal-blur d-block" tabindex="-1" @keydown.escape.window="dup = null" style="background:rgba(0,0,0,.4)">
+      <div class="modal-dialog modal-dialog-centered modal-sm"><div class="modal-content">
+        <div class="modal-body">
+          <div class="modal-title">這個客戶已經有總表</div>
+          <div>「<span x-text="dup.name"></span>」已有 <span x-text="dup.rows"></span> 列。一個客戶只會有一份總表，要把這裡的 <span x-text="rows.length"></span> 列併入嗎？</div>
+          <div class="text-secondary small mt-2">跟既有列完全相同的列不會重複加入；同一品項但數字不同的，會列出來讓你選。</div>
+        </div>
+        <div class="modal-footer">
+          <button type="button" class="btn me-auto" @click="dup = null">取消</button>
+          <button type="button" class="btn btn-primary" @click="save(true)">{{ icon('check') }}併入</button>
+        </div>
+      </div></div>
+    </div>
+  </template>
+  <template x-if="conflicts">
+    <div class="modal modal-blur d-block" tabindex="-1" @keydown.escape.window="conflicts = null" style="background:rgba(0,0,0,.4)">
+      <div class="modal-dialog modal-dialog-centered modal-lg modal-dialog-scrollable"><div class="modal-content">
+        <div class="modal-header"><h5 class="modal-title">有 <span x-text="conflicts.length"></span> 列跟既有總表不一樣</h5>
+          <button type="button" class="btn-close" @click="conflicts = null" aria-label="關閉"></button></div>
+        <div class="modal-body">
+          <p class="text-secondary">同一個品項、同一種包裝，但下面這些欄位跟總表裡原本的不同。每一列請選要怎麼處理：</p>
+          <template x-for="c in conflicts" :key="c.index">
+            <div class="card mb-3"><div class="card-body">
+              <div class="fw-bold mb-2" x-text="c.label"></div>
+              <table class="table table-sm mb-2"><thead><tr><th>欄位</th><th>原本</th><th>這次</th></tr></thead><tbody>
+                <template x-for="f in c.fields"><tr><td x-text="f.name"></td><td x-text="f.old"></td><td class="text-danger" x-text="f.new"></td></tr></template>
+              </tbody></table>
+              <template x-if="c.used"><div class="small text-secondary mb-2">原本這列已有包裝單使用；已建立的包裝單不受影響，之後的才會照新數字算。</div></template>
+              <div class="btn-group w-100" role="group">
+                <button type="button" class="btn" :class="c.choice === 'keep' && 'btn-primary'" @click="c.choice = 'keep'">保留原本的</button>
+                <button type="button" class="btn" :class="c.choice === 'replace' && 'btn-primary'" @click="c.choice = 'replace'">用這次的取代</button>
+                <button type="button" class="btn" :class="c.choice === 'both' && 'btn-primary'" @click="c.choice = 'both'">兩列都留</button>
+              </div>
+              <template x-if="c.blank_total && c.choice === 'replace'"><div class="mt-3">
+                <div class="mb-2">這次的總表沒寫總額，這一列要：</div>
+                <div class="btn-group w-100" role="group">
+                  <button type="button" class="btn" :class="c.total === 'keep' && 'btn-primary'" @click="c.total = 'keep'"
+                          x-text="'沿用原本的總額 ' + c.fields.find(f => f.name === '總額').old"></button>
+                  <button type="button" class="btn" :class="c.total === 'unlimited' && 'btn-primary'" @click="c.total = 'unlimited'">改成不限量</button>
+                </div>
+              </div></template>
+            </div></div>
+          </template>
+        </div>
+        <div class="modal-footer">
+          <button type="button" class="btn me-auto" @click="conflicts = null">取消</button>
+          <button type="button" class="btn btn-primary" @click="save(true)" :disabled="saving || conflicts.some(c => !c.choice || (c.blank_total && c.choice === 'replace' && !c.total))">{{ icon('check') }}依選擇併入</button>
+        </div>
+      </div></div>
+    </div>
+  </template>
+  <template x-if="missing().length">
+    <div class="alert alert-info d-flex align-items-center gap-2">
+      {{ icon('robot') }}<div class="flex-fill">有 <b x-text="missing().length"></b> 種包材在清單裡找不到：<span x-text="missing().join('、')"></span></div>
+      <button class="btn btn-sm btn-primary" @click="askAiMaterials()">請 AI 補齊缺的包材</button>
+    </div>
+  </template>
+
+  <div class="card mb-3"><div class="card-body"><div class="row g-2">
+    <div class="col-md-4"><label class="form-label required">總表名稱</label><input class="form-control" x-model="sheet.name" :class="!sheet.name && 'is-invalid'"></div>
+    <div class="col-md-3"><label class="form-label required">客戶</label>
+      <select class="form-select" x-model.number="sheet.customer_id" :class="!sheet.customer_id && 'is-invalid'">
+        <option value="">請選擇</option>
+        <template x-for="c in customers"><option :value="c.id" x-text="c.code + ' ' + c.name" :selected="c.id === sheet.customer_id"></option></template>
+      </select></div>
+    <div class="col-md-5"><label class="form-label">備註</label><input class="form-control" x-model="sheet.note"></div>
+  </div></div></div>
+
+  {% if photo_ids %}
+  <details class="card mb-3" {{ 'open' if review }}>
+    <summary class="card-header"><h3 class="card-title">{{ icon('image', 'me-2') }}原始照片（{{ photo_ids|length }} 張）</h3></summary>
+    <div class="card-body"><div class="row g-3">
+      {% for pid in photo_ids %}<div class="col-md-6"><a href="/photos/{{ pid }}" target="_blank" data-tip="開新視窗看原圖"><img class="photo" src="/photos/{{ pid }}" loading="lazy" alt="總表照片 {{ loop.index }}"></a></div>{% endfor %}
+    </div></div>
+  </details>
+  {% endif %}
+
+  <div class="card mb-3">
+    <div class="card-header"><h3 class="card-title">{{ icon('list', 'me-2') }}總表列</h3><span class="ms-2 text-secondary" x-text="rows.length + ' 列'"></span>
+      <div class="card-actions"><button class="btn btn-sm" @click="addRow()">{{ icon('plus') }}新增一列</button></div></div>
+    {% set ncol = 10 if review else 11 %}
+    <div class="table-responsive"><table class="table table-vcenter card-table table-hover master-rows">
+      <thead><tr><th>#</th><th>規格</th><th>品項代碼</th><th>品項說明</th><th>包裝</th><th class="text-end">支/袋盒 × 袋盒/箱 ＝ 支/箱</th>
+        <th class="text-end">箱/架</th><th class="text-end">總額（支）</th>{% if not review %}<th class="text-end">預扣後</th>{% endif %}<th>耗用包材</th><th></th></tr></thead>
+      <template x-for="(r, i) in rows" :key="i">
+        <tbody>
+        <template x-if="!editing(r)">
+          <tr class="row-view" @click="r._edit = true">
+            <td class="text-secondary" x-text="i + 1"></td>
+            <td class="text-nowrap fw-bold" x-text="r.spec"></td>
+            <td class="text-nowrap code" x-text="r.item_code || '—'"></td>
+            <td x-text="r.item_desc || '—'"></td>
+            <td class="text-nowrap"><span x-text="r.pack_type"></span><div class="small text-secondary" x-show="r.order_ref" x-text="r.order_ref"></div></td>
+            <td class="text-end text-nowrap" x-text="r.pack_type === '散裝' ? fmt(r.pcs_per_box) + ' 支/箱' : fmt(r.pcs_per_pack) + ' × ' + fmt(r.packs_per_box) + ' ＝ ' + fmt(r.pcs_per_box)"></td>
+            <td class="text-end" x-text="fmt(r.boxes_per_pallet)"></td>
+            <td class="text-end text-nowrap" x-text="r.total_qty != null && r.total_qty !== '' ? fmt(r.total_qty) : '不限量'"></td>
+            {% if not review %}<td class="text-end text-nowrap" x-text="!r.id ? '—' : r.total_qty != null && r.total_qty !== '' ? fmt(r.total_qty - r.shipped_qty - r.reserved_qty) : '不限量'"></td>{% endif %}
+            <td class="small"><template x-for="t in matTexts(r)"><div class="text-nowrap" x-text="t"></div></template><span class="text-secondary" x-show="!r.materials.length">（無）</span></td>
+            <td class="text-end"><button class="btn btn-icon btn-ghost-secondary" @click.stop="r._edit = true" data-tip="編輯這一列" aria-label="編輯這一列">{{ icon('edit') }}</button></td>
+          </tr>
+        </template>
+        <template x-if="editing(r)">
+          <tr class="row-edit"><td class="text-secondary align-top pt-3" x-text="i + 1"></td><td colspan="{{ ncol - 1 }}">
+            <div class="row g-2 mb-2">
+              <div class="col-6 col-md-2"><label class="form-label">規格</label><input class="form-control form-control-sm" x-model="r.spec" :class="!r.spec && 'is-invalid'"></div>
+              <div class="col-6 col-md-2"><label class="form-label">品項代碼</label><input class="form-control form-control-sm" x-model="r.item_code"></div>
+              <div class="col-12 col-md-3"><label class="form-label">品項說明</label><input class="form-control form-control-sm" x-model="r.item_desc"></div>
+              <div class="col-6 col-md-2"><label class="form-label">包裝</label>
+                <select class="form-select form-select-sm" x-model="r.pack_type"><template x-for="t in ['袋裝', '盒裝', '散裝']"><option x-text="t" :selected="t === r.pack_type"></option></template></select></div>
+              <div class="col-6 col-md-3"><label class="form-label">訂單號碼</label><input class="form-control form-control-sm" x-model="r.order_ref"></div>
+            </div>
+            <div class="row g-2 mb-2">
+              <template x-if="r.pack_type !== '散裝'"><div class="col-4 col-md-2"><label class="form-label">支/袋盒</label>
+                <input class="form-control form-control-sm" type="number" x-model.number="r.pcs_per_pack" @input="calcBox(r)" :class="!(r.pcs_per_pack > 0) && 'is-invalid'"></div></template>
+              <template x-if="r.pack_type !== '散裝'"><div class="col-4 col-md-2"><label class="form-label">袋盒/箱</label>
+                <input class="form-control form-control-sm" type="number" x-model.number="r.packs_per_box" @input="calcBox(r)" :class="boxMismatch(r) && 'is-invalid'"></div></template>
+              <div class="col-4 col-md-2"><label class="form-label">支/箱</label>
+                <input class="form-control form-control-sm" type="number" x-model.number="r.pcs_per_box" :class="!(r.pcs_per_box > 0) && 'is-invalid'"></div>
+              <div class="col-4 col-md-2"><label class="form-label">箱/架</label><input class="form-control form-control-sm" type="number" x-model.number="r.boxes_per_pallet"></div>
+              <div class="col-8 col-md-3"><label class="form-label">總額（支）</label><input class="form-control form-control-sm" type="number" x-model.number="r.total_qty" placeholder="空白＝不限量"></div>
+            </div>
+            <label class="form-label">耗用包材</label>
+            <div class="rules" style="max-width:560px">
+              <template x-for="(m, k) in r.materials" :key="k">
+                <div class="input-group input-group-sm mb-1">
+                  <select class="form-select" style="max-width:110px" x-model="m.level"><template x-for="(lbl, lv) in LEVEL_LABEL"><option :value="lv" x-text="lbl" :selected="lv === m.level"></option></template></select>
+                  <select class="form-select" x-model.number="m.material_id" :class="!m.material_id && 'is-invalid'">
+                    <option value="">（未對應）</option>
+                    <template x-for="mt in materials"><option :value="mt.id" x-text="mt.name" :selected="mt.id === m.material_id"></option></template>
+                  </select>
+                  <input class="form-control" style="max-width:56px" type="number" x-model.number="m.qty_per" aria-label="每單位用量">
+                  <button class="btn btn-icon" x-show="!m.material_id" @click="openMaterial(m, m.material_text)" data-tip="新增成包材" aria-label="新增成包材">{{ icon('plus') }}</button>
+                  <button class="btn btn-icon" @click="r.materials.splice(k, 1)" data-tip="移除這個包材" aria-label="移除這個包材">{{ icon('x') }}</button>
+                </div>
+              </template>
+              <template x-for="m in r.materials.filter(x => !x.material_id && x.material_text)"><div class="small text-secondary">讀到：<span x-text="m.material_text"></span></div></template>
+              <button class="btn btn-sm btn-ghost-primary" @click="addRule(r)">{{ icon('plus') }}包材</button>
+            </div>
+            <div class="d-flex gap-2 mt-3">
+              <button class="btn btn-sm btn-primary" @click="r._edit = false" :disabled="rowBad(r)">{{ icon('check') }}完成這一列</button>
+              <span class="small text-danger align-self-center" x-show="rowBad(r)">還有紅框的欄位要補，補好才能收起來</span>
+              <button class="btn btn-sm btn-ghost-danger ms-auto" @click="removeRow(i)" :disabled="r.used" :data-tip="r.used ? '已被包裝單使用，不能刪除' : '刪除這一列'">{{ icon('trash') }}刪除這一列</button>
+            </div>
+          </td></tr>
+        </template>
+        </tbody>
+      </template>
+      <tbody x-show="!rows.length"><tr><td colspan="{{ ncol }}"><div class="empty"><p class="empty-title">還沒有任何列</p><div class="empty-action"><button class="btn btn-primary" @click="addRow()">{{ icon('plus') }}新增一列</button></div></div></td></tr></tbody>
+    </table></div>
+    <div class="card-footer small text-secondary">點任一列就能編輯；改完記得按上方「儲存」才會寫入。</div>
+  </div>
+
+  <div class="alert alert-warning" x-show="problems().length">
+    <div class="fw-bold mb-1">還不能儲存：</div>
+    <ul class="mb-0"><template x-for="p in problems()"><li x-text="p"></li></template></ul>
+  </div>
+
+  {% if sheet_obj %}
+  <div class="card mb-3">
+    <div class="card-header"><h3 class="card-title">{{ icon('file', 'me-2') }}這份總表的包裝單</h3><span class="ms-2 text-secondary">{{ packing_items|map(attribute='order_id')|unique|list|length }} 張・{{ packing_items|length }} 個項次</span></div>
+    <div class="table-responsive"><table class="table table-vcenter card-table">
+      <thead><tr><th>訂單號碼</th><th>規格</th><th class="text-end">數量（支）</th><th class="text-end">袋盒／箱／架</th><th class="text-end">已出貨（支）</th><th>狀態</th><th>單號</th><th>日期</th></tr></thead>
+      <tbody>
+      {% for it in packing_items %}{% set o = it.order %}
+      <tr>
+        <td class="text-nowrap"><a class="code" href="/packing/{{ o.id }}">{{ it.order_no }}</a> <span class="text-secondary">{{ it.line_no }}</span>{% if o.batch_no > 1 %} <span class="badge bg-azure-lt">第 {{ o.batch_no }} 批</span>{% endif %}</td>
+        <td>{{ it.spec }} <span class="text-secondary">{{ it.cust_part }}</span></td>
+        <td class="text-end">{{ it.qty|num }}</td>
+        <td class="text-end text-nowrap">{{ it.packs|num }}／{{ it.boxes|num }}／{{ it.pallets|num }}</td>
+        <td class="text-end">{{ it.shipped_qty|num if o.status == '已出貨' else '—' }}</td>
+        <td class="text-nowrap">{{ st_badge(o.status) }}
+          {% if o.result %}<span class="badge {{ 'bg-red-lt' if o.result == '超重退板' else 'bg-green-lt' }}">{{ o.result }}{% if o.returned_pallets %} {{ o.returned_pallets }} 板{% endif %}</span>{% endif %}</td>
+        <td class="text-secondary code">{{ o.sheet_no }}</td><td class="text-secondary text-nowrap">{{ o.sheet_date|roc }}</td>
+      </tr>
+      {% else %}
+      <tr><td colspan="8"><div class="empty"><div class="empty-icon">{{ icon('file') }}</div><p class="empty-title">還沒有包裝單用到這份總表</p></div></td></tr>
+      {% endfor %}
+      </tbody>
+    </table></div>
+  </div>
+  {% endif %}
+
+  <template x-if="mm.open">
+  <div class="modal modal-blur d-block" tabindex="-1" @keydown.escape.window="mm.open = false" style="background:rgba(0,0,0,.4)">
+    <div class="modal-dialog modal-dialog-centered"><div class="modal-content">
+      <div class="modal-header"><h5 class="modal-title">新增包材</h5><button type="button" class="btn-close" @click="mm.open = false" aria-label="關閉"></button></div>
+      <div class="modal-body">
+        <div class="alert alert-danger" x-show="mm.err" x-text="mm.err"></div>
+        <div class="mb-3"><label class="form-label">名稱</label><input class="form-control" x-model="mm.name"></div>
+        <div class="row g-2">
+          <div class="col"><label class="form-label">分類</label><select class="form-select" x-model="mm.category">{% for c in MATERIAL_CATEGORIES %}<option>{{ c }}</option>{% endfor %}</select></div>
+          <div class="col"><label class="form-label">規格</label><input class="form-control" x-model="mm.spec"></div>
+          <div class="col-3"><label class="form-label">單位</label><input class="form-control" x-model="mm.unit"></div>
+        </div>
+      </div>
+      <div class="modal-footer"><button class="btn" @click="mm.open = false">取消</button><button class="btn btn-primary" @click="saveMaterial()">{{ icon('check') }}新增並套用</button></div>
+    </div></div>
+  </div>
+  </template>
+</div>
+{% endblock %}

@@ -1,0 +1,37 @@
+{% extends "base.html" %}
+{% block content %}
+<div class="page-header mb-3"><div class="row g-2 align-items-center">
+  <div class="col"><h2 class="page-title">{{ icon('box', 'page-title-icon') }}包材</h2><div class="text-secondary">{{ materials|length }} 項</div></div>
+  <div class="col-auto"><a class="btn btn-icon" href="/materials/export/list" data-tip="匯出 Excel" aria-label="匯出 Excel">{{ icon('download') }}</a></div>
+</div></div>
+
+<form class="card mb-3" method="post" action="/materials">
+  <div class="card-header"><h3 class="card-title">{{ icon('plus', 'me-2') }}新增包材</h3></div>
+  <div class="card-body"><div class="row g-2 align-items-end">
+    <div class="col-12 col-md-3"><label class="form-label required">名稱</label><input class="form-control" name="name" required placeholder="例如：小袋 20x25cm"></div>
+    <div class="col-6 col-md-2"><label class="form-label">分類</label><select class="form-select" name="category">{% for c in MATERIAL_CATEGORIES %}<option>{{ c }}</option>{% endfor %}</select></div>
+    <div class="col-6 col-md-3"><label class="form-label">規格</label><input class="form-control" name="spec" placeholder="尺寸、厚度…"></div>
+    <div class="col-4 col-md-1"><label class="form-label">單位</label><input class="form-control" name="unit" value="個"></div>
+    <div class="col-4 col-md-2"><label class="form-label">安全量</label><input class="form-control" name="safety_qty" type="number" value="0" min="0"></div>
+    <div class="col-4 col-md-1"><button class="btn btn-primary w-100">新增</button></div>
+  </div></div>
+</form>
+
+<div class="card"><div class="table-responsive"><table class="table table-vcenter card-table">
+  <thead><tr><th>分類</th><th>名稱</th><th>規格</th><th class="text-end">預扣後／目前總額</th><th class="text-end">預扣</th><th class="text-end">安全量</th><th class="w-1"></th></tr></thead>
+  <tbody>
+  {% for m in materials %}{% set low = m.safety_qty and m.available < m.safety_qty %}
+  <tr class="{{ 'opacity-50' if not m.active }}">
+    <td><span class="badge bg-secondary-lt">{{ m.category }}</span></td>
+    <td><a href="/materials/{{ m.id }}">{{ m.name }}</a>{% if not m.active %} <span class="badge">停用</span>{% endif %}</td>
+    <td class="text-secondary">{{ m.spec }}</td>
+    <td class="text-end text-nowrap"><b class="{{ 'text-danger' if low or m.available < 0 }}">{{ m.available|num }}</b>／{{ m.stock_qty|num }} {{ m.unit }}
+      {% if low %}<span class="text-danger" data-tip="低於安全量">{{ icon('alert') }}</span>{% endif %}</td>
+    <td class="text-end">{{ m.reserved_qty|num }}</td>
+    <td class="text-end">{{ m.safety_qty|num }}</td>
+    <td><a class="btn btn-icon btn-sm" href="/materials/{{ m.id }}" data-tip="入庫／明細" aria-label="入庫／明細">{{ icon('inbound') }}</a></td>
+  </tr>
+  {% else %}<tr><td colspan="7"><div class="empty"><div class="empty-icon">{{ icon('box') }}</div><p class="empty-title">還沒有包材</p><p class="empty-subtitle text-secondary">請先新增小袋、小盒、外箱、棧板、標籤等。</p></div></td></tr>{% endfor %}
+  </tbody>
+</table></div></div>
+{% endblock %}

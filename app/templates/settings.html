@@ -1,0 +1,117 @@
+{% extends "base.html" %}
+{% block content %}
+<div class="page-header mb-3"><div class="row g-2 align-items-center">
+  <div class="col"><h2 class="page-title">{{ icon('settings', 'page-title-icon') }}設定</h2><div class="text-secondary">辨識與查詢使用的 AI 模型參數。欄位留空就沿用 .env 的值。</div></div>
+  <div class="col-auto">
+    <form method="post" action="/settings/test" x-data="{ busy: false }" @submit="busy = true">
+      <button class="btn" :disabled="busy"><span x-show="busy" x-cloak class="spinner-border spinner-border-sm me-2"></span>{{ icon('plug') }}測試連線</button>
+    </form>
+  </div>
+</div></div>
+
+{% macro val(key) %}{{ form[key] if key in form else saved.get(key, '') }}{% endmacro %}
+
+<form class="card" method="post" action="/settings" style="max-width:860px">
+  <div class="card-header"><h3 class="card-title">{{ icon('robot', 'me-2') }}AI 模型</h3></div>
+  <div class="card-body">
+    <div class="row g-3">
+      <div class="col-12"><label class="form-label" for="s-url">端點網址</label>
+        <input class="form-control" id="s-url" name="base_url" value="{{ val('base_url') }}" placeholder="{{ env.base_url or 'http://主機:埠/v1' }}">
+        <div class="form-hint">OpenAI 相容格式，填到 /v1 為止，系統會自己接 /chat/completions。{% if not saved.get('base_url') %}目前沿用 .env：{{ env.base_url or '（未設定）' }}{% endif %}</div></div>
+      <div class="col-md-6"><label class="form-label" for="s-model">模型</label>
+        <input class="form-control" id="s-model" name="model" value="{{ val('model') }}" placeholder="{{ env.model }}">
+        <div class="form-hint">要能讀圖片的模型。{% if not saved.get('model') %}目前沿用 .env：{{ env.model or '（未設定）' }}{% endif %}</div></div>
+      <div class="col-md-6"><label class="form-label" for="s-key">API 金鑰</label>
+        <input class="form-control" id="s-key" name="api_key" type="password" autocomplete="new-password"
+               placeholder="{{ '已設定，留空保持不變' if conf.api_key else '未設定' }}">
+        <div class="form-hint">不會顯示已存的金鑰。{{ '目前使用頁面設定的金鑰' if saved.get('api_key') else ('目前沿用 .env 的金鑰' if env.api_key else '') }}</div></div>
+    </div>
+    <hr>
+    <div class="row g-3">
+      <div class="col-6 col-md-3"><label class="form-label" for="s-temp">溫度</label>
+        <input class="form-control" id="s-temp" name="temperature" type="number" step="0.1" min="0" max="2" value="{{ val('temperature') }}" placeholder="{{ env.temperature }}">
+        <div class="form-hint">0～2，越低越穩定。辨識建議 0。</div></div>
+      <div class="col-6 col-md-3"><label class="form-label" for="s-max">最大輸出 tokens</label>
+        <input class="form-control" id="s-max" name="max_tokens" type="number" min="0" value="{{ val('max_tokens') }}" placeholder="0">
+        <div class="form-hint">0＝不限制。總表很長時不要設太小。</div></div>
+      <div class="col-6 col-md-3"><label class="form-label" for="s-timeout">逾時秒數</label>
+        <input class="form-control" id="s-timeout" name="timeout" type="number" min="5" max="1800" value="{{ val('timeout') }}" placeholder="{{ env.timeout|int }}">
+        <div class="form-hint">總表辨識約需 1 分鐘。</div></div>
+      <div class="col-6 col-md-3"><label class="form-label" for="s-img">圖片最長邊（px）</label>
+        <input class="form-control" id="s-img" name="image_max_side" type="number" min="500" max="4000" step="100" value="{{ val('image_max_side') }}" placeholder="{{ env.image_max_side }}">
+        <div class="form-hint">越大字越清楚，但越慢。</div></div>
+    </div>
+  </div>
+  <div class="card-footer d-flex align-items-center gap-2">
+    <div class="text-secondary small">目前生效：{{ conf.model or '（未設定模型）' }}，溫度 {{ conf.temperature }}，逾時 {{ conf.timeout|int }} 秒，圖片 {{ conf.image_max_side }}px{% if conf.max_tokens %}，最多 {{ conf.max_tokens }} tokens{% endif %}</div>
+    <button class="btn btn-primary ms-auto">{{ icon('save') }}儲存</button>
+  </div>
+</form>
+
+<div class="card mt-3" style="max-width:860px" x-data="gdriveLogin({{ gdrive|tojson|forceescape }})">
+  <div class="card-header"><h3 class="card-title">{{ icon('cloud', 'me-2') }}備份</h3></div>
+  <div class="card-body">
+    {% if backup.alert %}<div class="alert alert-warning d-flex gap-2">{{ icon('alert') }}<div>{{ backup.alert }}</div></div>
+    {% else %}<p class="text-success">{{ icon('check') }}最近一次備份成功：{{ backup.last_ok }}{{ '（已上傳雲端）' if backup.result == 'ok' }}</p>{% endif %}
+    <p class="text-secondary small mb-3">每晚由主機的排程執行 <code>scripts\backup.ps1</code>：資料庫每天一份保留 365 天、每年 1 月 1 日那份永久保留；照片只增不刪。</p>
+
+    <div class="d-flex flex-wrap align-items-center gap-2 mb-3" x-data="backupNow({{ backup.now|tojson|forceescape }})">
+      <button class="btn" @click="run()" :disabled="b.state !== 'idle' || busy">
+        <span x-show="b.state !== 'idle'" x-cloak class="spinner-border spinner-border-sm me-2"></span>{{ icon('cloud') }}立即備份</button>
+      <span class="text-secondary" x-show="b.state === 'queued' && !stuck()" x-cloak>已送出，等主機開始備份…</span>
+      <span class="text-warning" x-show="b.state === 'queued' && stuck()" x-cloak>主機一直沒有接手：請確認主機開著，而且「OLDLEE 立即備份」排程有在執行。</span>
+      <span class="text-secondary" x-show="b.state === 'running'" x-cloak>主機正在備份，通常不到一分鐘…</span>
+      <span x-show="done && b.state === 'idle'" x-cloak :class="b.result.startsWith('fail') ? 'text-danger' : 'text-success'"
+            x-text="b.result === 'ok' ? '備份完成，已上傳雲端（' + b.last_ok + '）' : b.result === 'local_only' ? '備份完成，但只存在這台電腦（還沒登入 Google）' : '備份失敗，詳細原因在備份資料夾的 backup.log'"></span>
+    </div>
+
+    <label class="form-label">備份用的 Google 帳號</label>
+    <div class="d-flex flex-wrap align-items-center gap-2 mb-2">
+      <template x-if="s.linked">
+        <div class="d-flex align-items-center gap-2"><span class="badge bg-green-lt">已登入</span>
+          <b x-text="s.email || '（帳號名稱讀不到）'"></b><span class="text-secondary small" x-text="s.linked_at ? '登入於 ' + s.linked_at : ''"></span></div>
+      </template>
+      <template x-if="!s.linked"><span class="badge bg-secondary-lt">尚未登入，備份只會存在這台電腦</span></template>
+      <div class="ms-auto d-flex gap-2">
+        <button class="btn btn-primary" @click="login()" :disabled="busy || s.status === 'waiting'" x-show="!s.linked || relink">
+          <span x-show="busy" class="spinner-border spinner-border-sm me-2"></span>{{ icon('google') }}登入 Google</button>
+        <button class="btn" @click="relink = true" x-show="s.linked && !relink">換帳號</button>
+        <button class="btn btn-ghost-danger" @click="confirmOut = true" x-show="s.linked && !confirmOut">登出</button>
+      </div>
+    </div>
+    <template x-if="confirmOut && s.linked">
+      <div class="alert alert-warning d-flex flex-wrap align-items-center gap-2">
+        <div>確定要登出？登出後備份只會存在這台電腦，不會上傳雲端。</div>
+        <div class="ms-auto d-flex gap-2">
+          <button class="btn btn-danger" @click="logout()">確定登出</button>
+          <button class="btn" @click="confirmOut = false">取消</button>
+        </div>
+      </div>
+    </template>
+    <template x-if="!onHost"><div class="alert alert-info mb-2">登入只能在<b>主機那台電腦</b>上做：在主機用 <a href="http://localhost:8000/settings">http://localhost:8000/settings</a> 打開這頁再按「登入 Google」。從其他電腦或手機按會連不回來。</div></template>
+    <template x-if="s.status === 'waiting'">
+      <div class="alert alert-primary">
+        <div class="mb-2">請點下面的連結，用要放備份的 Google 帳號登入並按「允許」，完成後這裡會自動更新。</div>
+        <a class="btn btn-primary" :href="s.url" target="_blank" rel="noopener">{{ icon('external') }}開啟 Google 登入</a>
+        <button class="btn btn-ghost-secondary ms-2" @click="cancel()">取消</button>
+      </div>
+    </template>
+    <template x-if="s.status === 'done' && s.linked"><div class="alert alert-success">已完成登入，今晚的備份會上傳到這個帳號的 Google 雲端硬碟（rclone 建立的資料夾）。</div></template>
+    <template x-if="s.error"><div class="alert alert-danger" x-text="s.error"></div></template>
+
+    <hr>
+    <label class="form-label">雲端備份的加密密碼</label>
+    {% if not backup.has_password %}
+    <div class="text-danger">還沒有設定（.env 的 BACKUP_CRYPT_PASSWORD），雲端上傳會失敗。</div>
+    {% elif backup.password %}
+    <div class="d-flex align-items-center gap-2" x-data="{ show: false }">
+      <code class="fs-3" x-text="show ? {{ backup.password|tojson|forceescape }} : '••••••••••••'"></code>
+      <button class="btn btn-sm" @click="show = !show" x-text="show ? '隱藏' : '顯示'"></button>
+    </div>
+    <div class="form-hint">雲端上的備份用這組密碼加密。<b>請抄下來放在主機以外的安全地方</b>：主機整台壞掉時，沒有它就解不開雲端的備份。</div>
+    {% else %}
+    <div class="text-secondary">已設定。只有系統管理員帳號看得到密碼。</div>
+    {% endif %}
+  </div>
+</div>
+{% endblock %}

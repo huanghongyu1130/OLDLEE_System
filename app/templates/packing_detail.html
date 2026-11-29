@@ -1,0 +1,157 @@
+{% extends "base.html" %}
+{% block content %}
+{% set idx = STATUSES.index(o.status) %}
+{% set stamped = flash and (flash.startswith('已推進') or flash.startswith('已退回') or flash.startswith('已建立第')) %}
+<div class="page-header mb-3"><div class="row g-2 align-items-center">
+  <div class="col-auto"><a class="btn btn-icon btn-ghost-secondary" href="/packing" data-tip="回包裝單列表" aria-label="回包裝單列表">{{ icon('back') }}</a></div>
+  <div class="col"><h2 class="page-title gap-2"><span class="code">{{ o.order_nos }}</span>
+    {{ st_badge(o.status, 'stamped' if stamped else '') }}
+    {% if o.result %}<span class="badge {{ 'bg-red-lt' if o.result == '超重退板' else 'bg-green-lt' }}">{{ o.result }}{% if o.returned_pallets %} {{ o.returned_pallets }} 板{% endif %}</span>{% endif %}</h2></div>
+</div></div>
+
+{% if prev_batch or (o.result == '超重退板' and o.status == '已出貨') %}
+<div class="alert alert-info d-flex flex-wrap align-items-center gap-2">
+  {{ icon('info') }}
+  {% if prev_batch %}<div>這是退回的板再出貨。上一批：<a class="code" href="/packing/{{ prev_batch.id }}">{{ prev_batch.order_nos }}</a></div>{% endif %}
+  {% if o.result == '超重退板' and o.status == '已出貨' %}
+    {% if next_batch %}<div class="ms-md-auto">退回的 {{ o.returned_pallets }} 板已建立 <a class="code" href="/packing/{{ next_batch.id }}">第 {{ next_batch.batch_no }} 批</a>（{{ next_batch.status }}）</div>
+    {% else %}<div class="flex-fill">退回的 {{ o.returned_pallets }} 板留在庫存，要出貨時沿用原單號建立第 {{ o.batch_no + 1 }} 批。</div>
+    <form method="post" action="/packing/{{ o.id }}/reship" x-data="{ ask: false }" class="d-flex flex-wrap align-items-center gap-2">
+      <button type="button" class="btn btn-primary" x-show="!ask" @click="ask = true">{{ icon('truck') }}退回的板再出貨</button>
+      <template x-if="ask"><div class="d-flex flex-wrap align-items-center gap-2">
+        <span>建立第 {{ o.batch_no + 1 }} 批，退回的 {{ o.returned_pallets }} 板直接進「待出貨」？</span>
+        <button class="btn btn-primary">確定建立</button><button type="button" class="btn" @click="ask = false">取消</button>
+      </div></template>
+    </form>{% endif %}
+  {% endif %}
+</div>
+{% endif %}
+
+<div class="row row-cards mb-3">
+  {% if o.photo_id %}
+  <div class="col-lg-5"><a href="/photos/{{ o.photo_id }}" target="_blank" data-tip="開新視窗看原圖"><img class="photo" src="/photos/{{ o.photo_id }}" alt="包裝單原始照片"></a></div>
+  {% endif %}
+
+  <div class="{{ 'col-lg-7' if o.photo_id else 'col-12' }}">
+    <div class="card mb-3"><div class="card-body"><div class="datagrid">
+      <div class="datagrid-item"><div class="datagrid-title">客戶</div><div class="datagrid-content">{{ o.customer.code }}</div></div>
+      <div class="datagrid-item"><div class="datagrid-title">廠商編號</div><div class="datagrid-content code">{{ o.vendor_code or '—' }}</div></div>
+      <div class="datagrid-item"><div class="datagrid-title">單號</div><div class="datagrid-content code">{{ o.sheet_no or '—' }}</div></div>
+      <div class="datagrid-item"><div class="datagrid-title">單據日期</div><div class="datagrid-content">{{ o.sheet_date|roc or '—' }}</div></div>
+      {% if not o.photo_id %}<div class="datagrid-item"><div class="datagrid-title">照片</div><div class="datagrid-content text-secondary">手動建立，沒有照片</div></div>{% endif %}
+    </div>{% if o.result_note %}<div class="text-secondary mt-3">出貨備註：{{ o.result_note }}</div>{% endif %}</div></div>
+
+    <div class="card mb-3">
+      <div class="card-header"><h3 class="card-title">{{ icon('route', 'me-2') }}狀態</h3></div>
+      <div class="card-body">
+        <ol class="flow mb-3" aria-label="狀態進度">
+          {% for s in STATUSES %}{% set k = 'done' if loop.index0 < idx else ('now' if loop.index0 == idx else 'todo') %}
+          <li class="flow-step st-{{ s }} {{ k }}" {% if k == 'now' %}aria-current="step"{% endif %}>
+            <span class="flow-dot {{ 'stamped' if k == 'now' and stamped }}">{{ st_icon(s) }}</span><span class="flow-label">{{ s }}</span>
+          </li>{% endfor %}
+        </ol>
+
+        {% if idx < STATUSES|length - 1 %}{% set nxt = STATUSES[idx + 1] %}
+        <form method="post" action="/packing/{{ o.id }}/advance" x-data="{ result: '銷單', busy: false }" @submit="busy = true">
+          {% if nxt == '已出貨' %}
+          <div class="mb-3">
+            <label class="form-check form-check-inline"><input class="form-check-input" type="radio" name="result" value="銷單" x-model="result"><span class="form-check-label">銷單（全部出貨）</span></label>
+            <label class="form-check form-check-inline"><input class="form-check-input" type="radio" name="result" value="超重退板" x-model="result"><span class="form-check-label">超重退板</span></label>
+            <div class="mt-2" x-show="result === '超重退板'" x-cloak><label class="form-label">退回板數</label>
+              <input class="form-control w-auto" type="number" name="returned_pallets" min="1" max="{{ o.items|sum(attribute='pallets') }}" value="1"></div>
+          </div>
+          <details class="mb-3"><summary class="text-secondary">{{ icon('sliders') }} 實際包材用量（預設＝計畫用量）</summary>
+            <div class="table-responsive mt-2"><table class="table table-sm table-vcenter">
+              {% for it in o.items %}{% for m in it.materials %}
+              <tr><td class="text-secondary">{{ it.line_no }}</td><td>{{ m.material.name }}</td><td class="text-end"><input class="form-control form-control-sm w-auto ms-auto" type="number" name="actual_{{ m.id }}" value="{{ m.planned_qty }}" min="0" aria-label="{{ m.material.name }} 實際用量"></td></tr>
+              {% endfor %}{% endfor %}
+            </table></div>
+          </details>
+          {% elif nxt == '製作' %}
+          <div class="alert alert-info d-flex gap-2">{{ icon('info') }}<div>進入「製作」會預扣下方的包材計畫用量和總表數量。</div></div>
+          {% endif %}
+          {% if over %}
+          <div class="alert alert-warning d-flex gap-2">{{ icon('alert') }}<div>超過總表剩餘量（仍然可以推進，請確認客戶有追加或去總表改總額）：
+            <ul class="mb-0">{% for it in o.items if it.id in over %}<li>項次 {{ it.line_no }}：超過 {{ over[it.id][1]|num }} 支（總表只剩 {{ over[it.id][0]|num }} 支可排）</li>{% endfor %}</ul></div></div>
+          {% endif %}
+          <div class="row g-2">
+            <div class="col"><input class="form-control" name="note" placeholder="備註（選填）" aria-label="備註"></div>
+            <div class="col-auto"><button class="btn btn-primary" :disabled="busy">{{ icon('truck' if nxt == '已出貨' else 'next') }}推進到「{{ nxt }}」</button></div>
+          </div>
+        </form>
+        {% else %}
+        <div class="alert alert-success d-flex gap-2 mb-0">{{ icon('check') }}<div>這張包裝單已出貨完成。</div></div>
+        {% endif %}
+
+        <div class="d-flex align-items-start gap-2 mt-3">
+          {% if idx > 0 %}
+          <details class="flex-fill">
+            <summary class="text-secondary">{{ icon('undo') }} 退回到「{{ STATUSES[idx - 1] }}」</summary>
+            <form method="post" action="/packing/{{ o.id }}/rollback" class="mt-2">
+              {% if o.status == '製作' %}
+              <div class="alert alert-warning d-flex gap-2">{{ icon('alert') }}<div>退回會釋放預扣。請填寫製作中<b>已經用掉</b>的包材（沒用到就填 0），這些量會從庫存扣除。</div></div>
+              <table class="table table-sm table-vcenter">
+                {% for t in totals %}<tr><td>{{ t.m.name }}</td><td class="text-end"><input class="form-control form-control-sm w-auto ms-auto" type="number" name="consumed_{{ t.m.id }}" value="0" min="0" required aria-label="{{ t.m.name }} 已消耗"></td></tr>{% endfor %}
+              </table>
+              {% elif o.status == '已出貨' %}
+              <div class="alert alert-warning d-flex gap-2">{{ icon('alert') }}<div>退回會沖回出貨扣除，改回預扣狀態。</div></div>
+              {% endif %}
+              <div class="row g-2"><div class="col"><input class="form-control" name="note" placeholder="退回原因" aria-label="退回原因"></div>
+                <div class="col-auto"><button class="btn btn-outline-danger">{{ icon('undo') }}確定退回</button></div></div>
+            </form>
+          </details>
+          {% endif %}
+          {% if o.status in ('進單', '待轉') %}
+          <form method="post" action="/packing/{{ o.id }}/delete" class="ms-auto d-flex align-items-center gap-2" x-data="{ ask: false }">
+            <button type="button" class="btn btn-icon btn-outline-danger" x-show="!ask" @click="$el.blur(); ask = true" data-tip="刪除包裝單" aria-label="刪除包裝單">{{ icon('trash') }}</button>
+            <template x-if="ask"><div class="d-flex flex-wrap align-items-center gap-2">
+              <span class="text-danger">確定刪除這張包裝單？照片會保留。</span>
+              <button class="btn btn-danger">確定刪除</button><button type="button" class="btn" @click="ask = false">取消</button>
+            </div></template>
+          </form>
+          {% endif %}
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+
+    <div class="card mb-3">
+      <div class="card-header"><h3 class="card-title">{{ icon('list', 'me-2') }}項次</h3></div>
+      <div class="table-responsive"><table class="table table-vcenter card-table">
+        <thead><tr><th>項次</th><th>規格</th><th>對應總表列</th><th class="text-end">數量（支）</th><th class="text-end">袋盒</th><th class="text-end">箱</th><th class="text-end">架</th><th class="text-end">實際出貨</th></tr></thead>
+        <tbody>{% for it in o.items %}
+        <tr><td class="text-nowrap"><span class="code">{{ it.order_no }}</span><div class="text-secondary">{{ it.line_no }}</div></td>
+          <td>{{ it.spec }}<div class="text-secondary">{{ it.cust_part }}{% if it.delivery_date %}　交期 {{ it.delivery_date|roc }}{% endif %}</div></td>
+          <td><a href="/masters/{{ it.master_row.sheet_id }}">{{ it.master_row.label }}</a></td>
+          <td class="text-end">{{ it.qty|num }}</td><td class="text-end">{{ it.packs|num }}</td><td class="text-end">{{ it.boxes|num }}</td><td class="text-end">{{ it.pallets|num }}</td>
+          <td class="text-end">{{ it.shipped_qty|num if o.status == '已出貨' else '—' }}</td></tr>
+        {% endfor %}</tbody>
+      </table></div>
+    </div>
+
+    <div class="card mb-3">
+      <div class="card-header"><h3 class="card-title">{{ icon('box', 'me-2') }}包材用量</h3></div>
+      <div class="table-responsive"><table class="table table-vcenter card-table">
+        <thead><tr><th>包材</th><th class="text-end">計畫用量</th><th class="text-end">實際用量</th><th class="text-end">目前預扣後</th></tr></thead>
+        <tbody>{% for t in totals %}
+        <tr><td><a href="/materials/{{ t.m.id }}">{{ t.m.name }}</a></td><td class="text-end">{{ t.planned|num }}</td>
+          <td class="text-end">{{ t.actual|num if o.status == '已出貨' else '—' }}</td>
+          <td class="text-end {{ 'text-danger fw-bold' if t.m.available < 0 }}">{{ t.m.available|num }}</td></tr>
+        {% else %}<tr><td colspan="4" class="text-secondary">{{ '退回的板已經包好，這一批不再用包材' if o.batch_no > 1 else '對應的總表列沒有設定耗用包材' }}</td></tr>{% endfor %}</tbody>
+      </table></div>
+    </div>
+
+    <div class="card">
+      <div class="card-header"><h3 class="card-title">{{ icon('history', 'me-2') }}歷程</h3></div>
+      <div class="list-group list-group-flush">
+        {% for lg in o.logs|reverse %}
+        <div class="list-group-item d-flex align-items-center gap-3">
+          <span class="stamp"><b>{{ lg.user.display_name[:3] if lg.user else '系統' }}</b>{{ lg.created_at|roc|replace('/', '.') }}</span>
+          <div><div class="fw-bold">{{ lg.from_status ~ ' → ' if lg.from_status }}{{ lg.to_status }}</div>
+            <div class="text-secondary">{{ lg.created_at.strftime('%H:%M') }}{% if lg.note %}　{{ lg.note }}{% endif %}</div></div>
+        </div>
+        {% endfor %}
+      </div>
+    </div>
+{% endblock %}
